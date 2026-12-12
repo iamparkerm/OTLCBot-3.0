@@ -187,3 +187,31 @@ class Retrieval(unittest.TestCase):
         self.assertEqual(list(data), [0, 1, 50, 3, 4, 5])
         self.assertEqual(r.retrieve(db, [" "]), ({}, []))
         self.assertEqual(r.retrieve(db, ["%"]), ({}, []))
+
+class Embeddings(unittest.TestCase):
+    def test_retrieval_scoring(self):
+        import benchmark_embed as b
+        self.assertEqual(b.unit([3, 4]), [0.6, 0.8])
+        self.assertEqual(b.expand([1, 4, 6, 9, 10], [1]), {1, 4, 6, 9})
+        self.assertEqual(b.top({1: 0.1, 3: 0.7, 2: 0.7}), [2, 3, 1])
+        self.assertEqual(b.keyword(b.records(), "the"), [])
+        with self.assertRaises(ValueError):
+            b.unit([0, 0])
+
+    @patch("builtins.print")
+    @patch("benchmark_embed.HTTPConnection")
+    def test_local_embedding_batch(self, conn, output):
+        import benchmark_embed as b
+        reply = conn.return_value.getresponse.return_value
+        reply.status = 200
+        reply.read.return_value = w.json.dumps({"embeddings": [[1, 2]]*104}).encode()
+        b.main()
+        conn.assert_called_once_with("127.0.0.1", 11434, timeout=300)
+        method, path, raw, _ = conn.return_value.request.call_args.args
+        self.assertEqual((method, path), ("POST", "/api/embed"))
+        payload = w.json.loads(raw)
+        self.assertFalse(payload["truncate"])
+        self.assertEqual(payload["input"], [d["message"] for d in b.records().values()]
+                         + [q for q, _ in b.CASES])
+        with self.assertRaises(ValueError):
+            b.embed(["one"])
