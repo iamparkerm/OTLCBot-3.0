@@ -162,3 +162,28 @@ class Verification(unittest.TestCase):
             chat.return_value = w.json.dumps(dict(result, **bad)), {}
             with self.assertRaises(ValueError):
                 v.review(body["model"], payload["candidate"], v.records())
+
+class Retrieval(unittest.TestCase):
+    def test_synthetic_coverage(self):
+        import benchmark_retrieve as r
+        import benchmark_wager as b
+        db = r.week_fixture()
+        self.addCleanup(db.close)
+        data, hits = r.retrieve(db)
+        self.assertIn(95, hits)
+        self.assertTrue(set(range(29, 36)) <= data.keys())
+        self.assertEqual(list(data), sorted(data))
+        self.assertLess(len(data), 100)
+        self.assertEqual(data, {i: row for i, row in b.records().items() if i in data})
+
+    def test_neighbors(self):
+        import benchmark_retrieve as r
+        db = w.fixture()
+        self.addCleanup(db.close)
+        db.execute("UPDATE messages SET message_id=50 WHERE message_id=2")
+        db.execute("INSERT INTO messages SELECT 2,77,username,full_name,sent_at_utc,text FROM messages WHERE message_id=1")
+        data, hits = r.retrieve(db, ["PLATES", "saturday"], 1)
+        self.assertEqual(hits, [0, 1, 50, 4])
+        self.assertEqual(list(data), [0, 1, 50, 3, 4, 5])
+        self.assertEqual(r.retrieve(db, [" "]), ({}, []))
+        self.assertEqual(r.retrieve(db, ["%"]), ({}, []))

@@ -51,9 +51,11 @@ def evidence(answer, data):
     return [data[i] for i in sorted(set(ids))]
 
 
-def main():
-    data = records()
+def run(data):
     print(len(data), "synthetic messages")
+    if not data:
+        print("No matching evidence. Skipping inference.")
+        return 1
     failed = False
     for model in MODELS:
         print(model, flush=True)
@@ -68,6 +70,10 @@ def main():
             print("Failed:", type(exc).__name__, str(exc))
             failed = True
     return int(failed)
+
+
+def main():
+    return run(records())
 
 
 if __name__ == "__main__":
