@@ -5,6 +5,25 @@ import weekly_local as w
 
 class Preview(unittest.TestCase):
     @patch("weekly_local.HTTPConnection")
+    def test_labels_only_change_record_format(self, conn):
+        response = conn.return_value.getresponse.return_value
+        response.status = 200
+        response.read.return_value = b'{"message":{"content":"ok"}}'
+        db = w.fixture()
+        self.addCleanup(db.close)
+        _, sample = w.weekly(db, 1, w.END)
+        for model in w.MODELS:
+            w.recap(sample, model, w.REVISED)
+            w.recap(sample, model, w.REVISED, labeled=True)
+            calls = conn.return_value.request.call_args_list[-2:]
+            plain, labeled = [w.json.loads(call.args[2]) for call in calls]
+            pairs = w.json.loads(plain["messages"][1].pop("content"))
+            records = w.json.loads(labeled["messages"][1].pop("content"))
+            self.assertEqual(plain, labeled)
+            self.assertEqual(pairs, [list(row) for row in sample])
+            self.assertEqual(records, [{"speaker": a, "message": b} for a, b in sample])
+
+    @patch("weekly_local.HTTPConnection")
     def test_only_prompt_changes(self, conn):
         response = conn.return_value.getresponse.return_value
         response.status = 200

@@ -59,13 +59,14 @@ def weekly(db, chat_id, end):
     return "\n".join(lines), rows[::-1]
 
 
-def recap(rows, model, system=SYSTEM):
+def recap(rows, model, system=SYSTEM, *, labeled=False):
     if not rows:
         return "No text to summarize", {}
+    records = [{"speaker": name, "message": text} for name, text in rows] if labeled else rows
     body = {"model": model, "think": MODELS[model], "stream": False,
             "options": {"temperature": 0, "num_predict": 512, "num_ctx": 8192},
             "messages": [{"role": "system", "content": system},
-                         {"role": "user", "content": json.dumps(rows, ensure_ascii=False)}]}
+                         {"role": "user", "content": json.dumps(records, ensure_ascii=False)}]}
     # Direct loopback only. No proxy, redirects, WebUI, or external fallback.
     client = HTTPConnection("127.0.0.1", 11434, timeout=300)
     start = monotonic()
@@ -89,9 +90,11 @@ def recap(rows, model, system=SYSTEM):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--revised", action="store_true", help="Use the revised system prompt")
+    parser.add_argument("--labeled", action="store_true", help="Use speaker/message objects instead of pairs")
     args = parser.parse_args()
     prompt = REVISED if args.revised else SYSTEM
     print("Prompt", "revised" if args.revised else "baseline")
+    print("Records", "labeled" if args.labeled else "pairs")
     db = fixture()
     stats, sample = weekly(db, 1, END)
     db.close()
@@ -101,7 +104,7 @@ if __name__ == "__main__":
         for trial in (1, 2):
             print(model, "think", think, "trial", trial, flush=True)
             try:
-                answer, metrics = recap(sample, model, prompt)
+                answer, metrics = recap(sample, model, prompt, labeled=args.labeled)
             except (HTTPException, OSError, ValueError, KeyError, TypeError):
                 print("No complete local recap. Check ollama list and service status.")
                 failed = True
