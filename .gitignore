@@ -1,0 +1,4 @@
+*
+!.gitignore
+!weekly_local.py
+!test_weekly.py
