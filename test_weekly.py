@@ -287,3 +287,23 @@ class WeeklyDraft(unittest.TestCase):
             self.draft["Plans"] = dict(summary="Claim", source_ids=ids)
             with self.assertRaises(ValueError):
                 p.render(self.draft, {1: {}})
+
+    def test_partial_preview(self):
+        import weekly_preview as p
+        data = {1: dict(speaker="Ada", message="Sunday")}
+        self.draft["Wagers"] = dict(summary="Unsupported wager", source_ids=[])
+        self.draft["Debates"] = dict(summary="Valid format", source_ids=[1])
+        self.draft["Open questions"] = dict(summary="", source_ids=[1])
+        text = p.render(self.draft, data, partial=True)
+        self.assertNotIn("Unsupported wager", text)
+        self.assertIn("summary has no source IDs", text)
+        self.assertIn("source IDs supplied without a summary", text)
+        self.assertIn("#1 Ada: Sunday", text)
+        self.assertNotIn("Plans", text)
+
+    def test_partial_preview_withholds_unknown_ids(self):
+        import weekly_preview as p
+        self.draft["Plans"] = dict(summary="Bad claim", source_ids=[999])
+        text = p.render(self.draft, {}, partial=True)
+        self.assertNotIn("Bad claim", text)
+        self.assertIn("invalid source IDs", text)

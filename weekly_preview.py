@@ -22,19 +22,28 @@ debates and corrections, and open logistics. Match each commitment to the speake
 own words. Separate earlier results from future events. Avoid profiling or speculation."""
 
 
-def render(draft, data):
+def render(draft, data, *, partial=False):
     if not isinstance(draft, dict) or set(draft) != set(SECTIONS):
         raise ValueError("Invalid report sections")
     lines = []
     for name in SECTIONS:
         item = draft[name]
+        error = None
         if not isinstance(item, dict) or not isinstance(item.get("summary"), str):
-            raise ValueError("Invalid section text")
-        text, ids = item["summary"].strip(), item.get("source_ids")
-        if not isinstance(ids, list) or any(type(i) is not int or i not in data for i in ids):
-            raise ValueError(f"Invalid citation in {name}")
-        if bool(text) != bool(ids):
-            raise ValueError(f"Missing text or evidence in {name}")
+            error = "invalid summary field"
+        else:
+            text, ids = item["summary"].strip(), item.get("source_ids")
+            if not isinstance(ids, list) or any(type(i) is not int or i not in data for i in ids):
+                error = "invalid source IDs"
+            elif text and not ids:
+                error = "summary has no source IDs"
+            elif ids and not text:
+                error = "source IDs supplied without a summary"
+        if error:
+            if not partial:
+                raise ValueError(f"{name}: {error}")
+            lines.extend(["", name, f"[Withheld: {error}]"])
+            continue
         if text:
             lines.extend(["", name, text])
             for i in sorted(set(ids)):
@@ -61,7 +70,7 @@ def preview(model):
         "messages": [{"role": "system", "content": PROMPT},
                      {"role": "user", "content": json.dumps(list(data.values()))}]})
     print(metrics)
-    print(render(json.loads(raw), data))
+    print(render(json.loads(raw), data, partial=True))
 
 
 if __name__ == "__main__":
