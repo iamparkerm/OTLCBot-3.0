@@ -262,3 +262,28 @@ class RetrievalPipeline(unittest.TestCase):
         self.assertEqual(list(data), list(range(1, 16)) + list(range(96, 101)))
         self.assertEqual(data[100], b.records()[100])
         self.assertEqual(embed.call_args.args[0], [b.CASES[0][0]])
+
+class WeeklyDraft(unittest.TestCase):
+    def setUp(self):
+        import weekly_preview as p
+        self.draft = {k: dict(summary="", source_ids=[]) for k in p.SECTIONS}
+
+    @patch("builtins.print")
+    @patch("weekly_preview.local_chat")
+    def test_source_speakers_come_from_sqlite(self, chat, output):
+        import weekly_preview as p
+        self.draft["Wagers"] = dict(summary="Ben picked the Hawks.", source_ids=[33, 32])
+        chat.return_value = w.json.dumps(self.draft), {}
+        p.preview("qwen3.5:4b")
+        body = chat.call_args.args[0]
+        self.assertEqual(len(w.json.loads(body["messages"][1]["content"])), 100)
+        text = output.call_args.args[0]
+        self.assertIn("#32 Eli: I'll take the Hawks", text)
+        self.assertIn("#33 Ben: Deal.", text)
+
+    def test_reject_bad_citations(self):
+        import weekly_preview as p
+        for ids in ([], [True], [101], ["1"]):
+            self.draft["Plans"] = dict(summary="Claim", source_ids=ids)
+            with self.assertRaises(ValueError):
+                p.render(self.draft, {1: {}})
