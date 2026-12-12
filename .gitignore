@@ -8,3 +8,4 @@
 !benchmark_verify.py
 !benchmark_retrieve.py
 !benchmark_embed.py
+!benchmark_windows.py

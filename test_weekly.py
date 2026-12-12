@@ -215,3 +215,26 @@ class Embeddings(unittest.TestCase):
                          + [q for q, _ in b.CASES])
         with self.assertRaises(ValueError):
             b.embed(["one"])
+
+class Windows(unittest.TestCase):
+    def test_overlapping_budget(self):
+        import benchmark_windows as b
+        windows = [list(range(i, i+5)) for i in range(1, 97)]
+        vectors = [[1, 0]] * len(windows)
+        self.assertEqual(b.select(windows, vectors, [1, 0]), set(range(1, 21)))
+        vectors[-1] = [0, 1]
+        picked = b.select(windows, vectors, [0, 1])
+        self.assertEqual(len(picked), 20)
+        self.assertTrue(set(range(96, 101)) <= picked)
+
+    @patch("builtins.print")
+    @patch("benchmark_windows.embed")
+    def test_window_inputs(self, embed, output):
+        import benchmark_windows as b
+        embed.side_effect = lambda batch: [[1, 0] for _ in batch]
+        b.main()
+        single, grouped, queries = [call.args[0] for call in embed.call_args_list]
+        self.assertEqual((len(single), len(grouped), len(queries)), (100, 96, 7))
+        self.assertEqual(grouped, ["\n".join(single[i:i+5]) for i in range(96)])
+        self.assertEqual(queries, [q for q, _ in b.QUESTIONS])
+        self.assertEqual(output.call_count, 22)
