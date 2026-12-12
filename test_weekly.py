@@ -128,3 +128,37 @@ class Wager(unittest.TestCase):
             with self.assertRaises(ValueError):
                 b.extract(model, data)
             response.read.return_value = b'{"message":{"content":"ok"}}'
+
+class Verification(unittest.TestCase):
+    def test_future_settlement(self):
+        import benchmark_verify as v
+        data = v.records()
+        self.assertFalse(v.precheck(v.CANDIDATES["A"], data))
+        self.assertTrue(v.precheck(v.CANDIDATES["B"], data))
+        with self.assertRaises(ValueError):
+            v.precheck(dict(v.CANDIDATES["B"], source_ids=[999]), data)
+
+    @patch("builtins.print")
+    @patch("benchmark_verify.local_chat")
+    def test_blind_matrix(self, chat, output):
+        import benchmark_verify as v
+        result = dict.fromkeys(v.CHECKS, "unclear")
+        result.update(citations="incomplete", reason="test", evidence_ids=[30])
+        chat.return_value = w.json.dumps(result), {}
+        self.assertEqual(v.main(), 0)
+        self.assertEqual(chat.call_count, 4)
+        seen = set()
+        for call in chat.call_args_list:
+            body = call.args[0]
+            system, user = body["messages"]
+            self.assertEqual(system["content"], v.PROMPT)
+            payload = w.json.loads(user["content"])
+            self.assertEqual(set(payload), {"candidate", "chat"})
+            self.assertEqual(payload["chat"], list(v.records().values()))
+            label = next(k for k, c in v.CANDIDATES.items() if c == payload["candidate"])
+            seen.add((body["model"], label))
+        self.assertEqual(seen, {(m, k) for m in v.MODELS for k in v.CANDIDATES})
+        for bad in ({"evidence_ids": [0]}, {"status": "verified"}, {"reason": ""}):
+            chat.return_value = w.json.dumps(dict(result, **bad)), {}
+            with self.assertRaises(ValueError):
+                v.review(body["model"], payload["candidate"], v.records())
