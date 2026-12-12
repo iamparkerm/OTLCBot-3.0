@@ -97,3 +97,34 @@ class Preview(unittest.TestCase):
         with self.assertRaises(ValueError):
             w.recap([("Ada","hi")], "gpt-oss:20b")
         self.assertEqual(conn.call_count, 1)
+
+class Wager(unittest.TestCase):
+    def test_sources(self):
+        import benchmark_wager as b
+        data = b.records()
+        answer = dict.fromkeys(b.FIELDS, "unknown")
+        for ids in ([], [True], [101], ["29"], [0]):
+            with self.assertRaises(ValueError):
+                b.evidence(dict(answer, source_ids=ids), data)
+        refs = b.evidence(dict(answer, source_ids=[35, 29]), data)
+        self.assertEqual([r["id"] for r in refs], [29, 35])
+
+    @patch("weekly_local.HTTPConnection")
+    def test_wager_request(self, conn):
+        import benchmark_wager as b
+        response = conn.return_value.getresponse.return_value
+        response.status = 200
+        response.read.return_value = b'{"message":{"content":"ok"}}'
+        data = b.records()
+        self.assertEqual(list(data), list(range(1, 101)))
+        for model in w.MODELS:
+            b.extract(model, data)
+            body = w.json.loads(conn.return_value.request.call_args.args[2])
+            self.assertEqual(body["format"], b.SCHEMA)
+            self.assertFalse(body["truncate"])
+            self.assertFalse(body["shift"])
+            self.assertEqual(w.json.loads(body["messages"][1]["content"]), list(data.values()))
+            response.read.return_value = b'{"message":{"content":"ok"},"done_reason":"length"}'
+            with self.assertRaises(ValueError):
+                b.extract(model, data)
+            response.read.return_value = b'{"message":{"content":"ok"}}'

@@ -74,6 +74,10 @@ def recap(rows, model, system=SYSTEM, *, labeled=False):
             "options": {"temperature": 0, "num_predict": 512, "num_ctx": 8192},
             "messages": [{"role": "system", "content": system},
                          {"role": "user", "content": json.dumps(records, ensure_ascii=False)}]}
+    return local_chat(body)
+
+
+def local_chat(body):
     # Direct loopback only. No proxy, redirects, WebUI, or external fallback.
     client = HTTPConnection("127.0.0.1", 11434, timeout=300)
     start = monotonic()
@@ -81,7 +85,7 @@ def recap(rows, model, system=SYSTEM, *, labeled=False):
         client.request("POST", "/api/chat", json.dumps(body), {"Content-Type": "application/json"})
         response = client.getresponse()
         if response.status != 200:
-            raise ValueError("Local inference failed")
+            raise ValueError(f"Local inference failed (HTTP {response.status})")
         result = json.load(response)
     finally:
         client.close()
