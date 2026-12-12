@@ -238,3 +238,27 @@ class Windows(unittest.TestCase):
         self.assertEqual(grouped, ["\n".join(single[i:i+5]) for i in range(96)])
         self.assertEqual(queries, [q for q, _ in b.QUESTIONS])
         self.assertEqual(output.call_count, 22)
+
+class RetrievalPipeline(unittest.TestCase):
+    def test_short_input(self):
+        import retrieval as r
+        data = {8: {"message": "sample"}}
+        self.assertEqual(r.retrieve(data, "question", None), data)
+        self.assertEqual(r.retrieve({}, "question", None), {})
+        with self.assertRaises(ValueError):
+            r.retrieve(data, " ", None)
+        with self.assertRaises(ValueError):
+            r.select([[1, 2, 3, 4, 5]], [[1]], [1, 0])
+
+    @patch("builtins.print")
+    @patch("benchmark_windows.run")
+    @patch("benchmark_windows.embed")
+    def test_extract_pipeline(self, embed, run, output):
+        import benchmark_windows as b
+        embed.side_effect = [[[0, 1]] * 95 + [[1, 0]], [[1, 0]]]
+        b.extract_wager()
+        run.assert_called_once()
+        data = run.call_args.args[0]
+        self.assertEqual(list(data), list(range(1, 16)) + list(range(96, 101)))
+        self.assertEqual(data[100], b.records()[100])
+        self.assertEqual(embed.call_args.args[0], [b.CASES[0][0]])

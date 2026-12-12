@@ -3,7 +3,8 @@ from http.client import HTTPException
 from time import monotonic
 
 from benchmark_embed import CASES, MODEL, embed
-from benchmark_wager import records
+from benchmark_wager import records, run
+from retrieval import BUDGET, chunks, retrieve, select
 
 NEW = [
     ("What did the two fans agree the losing side would have to buy?", CASES[0][1]),
@@ -11,31 +12,23 @@ NEW = [
     ("Which room and time replaced the original transit meeting details?", CASES[3][1]),
 ]
 QUESTIONS = CASES + NEW
-BUDGET = 20
 
 
-def select(windows, vectors, query):
-    # Same candidates, same tie-break and center-first expansion for both methods.
-    scores = [sum(x*y for x, y in zip(v, query)) for v in vectors]
-    ranked = sorted(range(len(scores)), key=lambda i: -scores[i])
-    seen = set()
-    for i in ranked:
-        for j in (2, 1, 3, 0, 4):
-            seen.add(windows[i][j])
-            if len(seen) == BUDGET:
-                return seen
-    raise ValueError("Too few unique messages")
-
+def extract_wager():
+    question, target = CASES[0]
+    data = retrieve(records(), question, embed)
+    print(question)
+    print("Selected IDs:", list(data))
+    print("Missing target IDs:", sorted(target.difference(data)), "injection:", 95 in data)
+    return run(data)
 
 def main():
     data = records()
-    ids = list(data)
-    windows = [ids[i:i+5] for i in range(len(ids)-4)]
-    texts = [row["message"] for row in data.values()]
-    chunks = ["\n".join(data[i]["message"] for i in w) for w in windows]
+    windows, grouped = chunks(data)
+    texts = [row['message'] for row in data.values()]
     start = monotonic()
     messages = embed(texts)
-    groups = embed(chunks)
+    groups = embed(grouped)
     queries = embed([q for q, _ in QUESTIONS])
     if len({len(batch[0]) for batch in (messages, groups, queries)}) != 1:
         raise ValueError("Dimension mismatch")
@@ -54,8 +47,13 @@ def main():
 
 
 if __name__ == "__main__":
+    import argparse
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--extract", action="store_true", help="Run wager extraction on the indirect query")
+    args = parser.parse_args()
     try:
+        if args.extract:
+            raise SystemExit(extract_wager())
         main()
     except (HTTPException, OSError, ValueError, TypeError, KeyError) as exc:
         raise SystemExit(f"Embedding failed: {exc}") from exc
-
