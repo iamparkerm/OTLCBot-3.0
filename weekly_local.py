@@ -21,10 +21,15 @@ commitment they made in their own record. State open questions without names.
 Check each claim against the records. Omit speculation and personality judgments."""
 
 
-def fixture():
+def empty_fixture():
     db = sqlite3.connect(":memory:")
     db.execute("CREATE TABLE messages(chat_id INTEGER, message_id INTEGER, "
                "username TEXT, full_name TEXT, sent_at_utc TEXT, text TEXT)")
+    return db
+
+
+def fixture():
+    db = empty_fixture()
     rows = [
         ("Ada", "Picnic Saturday at noon in Pine Park?"),
         ("Ben", "I can bring plates."),
@@ -39,7 +44,9 @@ def fixture():
     return db
 
 
-def weekly(db, chat_id, end):
+def weekly(db, chat_id, end, *, limit=40):
+    if not 1 <= limit <= 100:
+        raise ValueError("Sample size must be 1 to 100")
     if end.utcoffset() is None:
         raise ValueError("Supply a timezone")
     end = end.astimezone(timezone.utc)
@@ -54,7 +61,7 @@ def weekly(db, chat_id, end):
     lines.extend(f"{name}: {n}" for name, n in top)
     rows = db.execute("SELECT COALESCE(username,full_name,'unknown'), substr(text,1,300)"
                       + window + " AND length(trim(text))>0"
-                      " ORDER BY sent_at_utc DESC, message_id DESC LIMIT 40", params).fetchall()
+                      " ORDER BY sent_at_utc DESC, message_id DESC LIMIT ?", (*params, limit)).fetchall()
     lines.append(f"Recap sample: latest {len(rows)} nonblank texts, up to 300 characters each")
     return "\n".join(lines), rows[::-1]
 

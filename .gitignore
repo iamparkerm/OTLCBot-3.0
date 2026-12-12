@@ -2,3 +2,5 @@
 !.gitignore
 !weekly_local.py
 !test_weekly.py
+!benchmark_week.py
+!week_key.md

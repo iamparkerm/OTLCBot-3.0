@@ -4,6 +4,29 @@ import weekly_local as w
 
 
 class Preview(unittest.TestCase):
+    @patch("builtins.print")
+    @patch("weekly_local.HTTPConnection")
+    def test_full_week(self, conn, output):
+        import benchmark_week as b
+        response = conn.return_value.getresponse.return_value
+        response.status = 200
+        response.read.return_value = b'{"message":{"content":"ok"}}'
+        self.assertEqual(b.main(), 0)
+        expected = [line.split(": ", 1) for day in b.DAYS for line in day.splitlines()]
+        self.assertEqual((len(b.DAYS), len(expected), len({a for a, _ in expected})), (7, 100, 6))
+        db = b.week_fixture()
+        self.addCleanup(db.close)
+        self.assertEqual(len(w.weekly(db, 1, w.END)[1]), 40)
+        calls = conn.return_value.request.call_args_list
+        self.assertEqual(len(calls), 2)
+        for model, call in zip(w.MODELS, calls):
+            body = w.json.loads(call.args[2])
+            self.assertEqual(body["model"], model)
+            system, user = body["messages"]
+            self.assertEqual(system["content"], b.PROMPT)
+            self.assertEqual(w.json.loads(user["content"]),
+                             [{"speaker": a, "message": m} for a, m in expected])
+
     @patch("weekly_local.HTTPConnection")
     def test_labels_only_change_record_format(self, conn):
         response = conn.return_value.getresponse.return_value
