@@ -4,6 +4,24 @@ import weekly_local as w
 
 
 class Preview(unittest.TestCase):
+    @patch("weekly_local.HTTPConnection")
+    def test_only_prompt_changes(self, conn):
+        response = conn.return_value.getresponse.return_value
+        response.status = 200
+        response.read.return_value = b'{"message":{"content":"ok"}}'
+        db = w.fixture()
+        self.addCleanup(db.close)
+        _, sample = w.weekly(db, 1, w.END)
+        for model in w.MODELS:
+            w.recap(sample, model)
+            w.recap(sample, model, w.REVISED)
+            calls = conn.return_value.request.call_args_list[-2:]
+            original, revised = [w.json.loads(call.args[2]) for call in calls]
+            self.assertEqual(original["messages"][0]["content"], w.SYSTEM)
+            self.assertNotEqual(w.SYSTEM, w.REVISED)
+            original["messages"][0]["content"] = w.REVISED
+            self.assertEqual(original, revised)
+
     def test_window(self):
         db = w.fixture()
         self.addCleanup(db.close)
