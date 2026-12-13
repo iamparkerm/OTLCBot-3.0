@@ -55,6 +55,15 @@ def decision(message):
     return fn["name"]
 
 
+def route(message):
+    """Score observable call behavior only. Never execute or interpret prose."""
+    action = decision(message)
+    if action in ("STOP", "other text"):
+        text = message.get("content")
+        return "no call" if isinstance(text, str) and text.strip() else "invalid"
+    return action
+
+
 def expected(value):
     return LIST if Decimal(value) < Decimal("8") else "STOP"
 
@@ -65,7 +74,7 @@ def run():
     if decision(first) != MEMORY:
         raise ValueError("Expected just the RAM request before revealing any reading")
     call_id = first["tool_calls"][0].get("id")
-    score = 0
+    score = routed = bare = stops = 0
     for value in CASES:
         result = {"role": "tool", "tool_name": MEMORY,
                   "content": '{"available_gib": ' + value + '}'}
@@ -76,10 +85,17 @@ def run():
         actual = decision(reply)
         target = expected(value)
         score += actual == target
-        print(value, "GiB | expected", target, "| got", actual,
+        wanted = "no call" if target == "STOP" else target
+        observed = route(reply)
+        routed += observed == wanted
+        if target == "STOP":
+            stops += 1
+            bare += actual == "STOP"
+        print(value, "GiB | expected", target, "| route", observed, "| strict", actual,
               "|", "PASS" if actual == target else "FAIL", flush=True)
         if value in ("8.0", "7.9") or actual != target:
             print("  raw:", json.dumps(reply, default=str), flush=True)
+    print(f"Tool routing: {routed}/{len(CASES)}. Bare STOP on stop cases: {bare}/{stops}.")
     print(f"Strict decisions: {score}/{len(CASES)}. No tools executed.")
 
 
