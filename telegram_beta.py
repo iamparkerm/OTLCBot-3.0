@@ -17,6 +17,7 @@ from select_clips import checked_clip, format_broadcast, records, select, write_
 
 MODEL = "qwen3.5:4b"
 CONFIG = Path.home() / ".config" / "otlc-beta" / "owner.json"
+GROUP_CONFIG = CONFIG.with_name("group.json")
 
 
 class Telegram:
@@ -195,7 +196,46 @@ class TestGroupSession:
         return False
 
 
-def handle(api, update, owner, code, sandbox=None):
+def group_sender(update):
+    """Accept only ordinary, identifiable human senders in private groups."""
+    msg = update.get("message") or {}
+    chat, sender = msg.get("chat") or {}, msg.get("from") or {}
+    gid, uid = chat.get("id"), sender.get("id")
+    if (chat.get("type") not in ("group", "supergroup") or chat.get("username")
+            or type(gid) is not int or gid >= 0 or type(uid) is not int or uid <= 0
+            or sender.get("is_bot") is not False
+            or any(k in msg for k in ("sender_chat", "forward_origin", "via_bot",
+                                      "is_automatic_forward", "forward_date"))):
+        return None, None, ""
+    return gid, uid, (msg.get("text") or "").strip()
+
+
+class GroupQuestions:
+    """One explicitly authorized group. No history, logging or other commands."""
+    def __init__(self, group_id, username):
+        self.group_id = group_id
+        self.commands = ("/ask", "/ask@" + username.lower())
+
+    def route(self, api, update):
+        chat = (update.get("message") or {}).get("chat") or {}
+        if chat.get("id") != self.group_id:
+            return False
+        # Consume every other update from this group without passing it to sandbox.
+        gid, uid, raw = group_sender(update)
+        parts = raw.split(maxsplit=1)
+        if gid is not None and len(parts) == 2 and parts[0].lower() in self.commands:
+            try:
+                answer = answer_question(parts[1])
+            except (OSError, HTTPException, ValueError, KeyError, TypeError):
+                answer = "No complete answer from the local model. Try a shorter question."
+            api.call("sendMessage", chat_id=gid, text=answer,
+                     link_preview_options={"is_disabled": True})
+        return True
+
+
+def handle(api, update, owner, code, sandbox=None, group=None):
+    if group is not None and group.route(api, update):
+        return owner
     if sandbox is not None and owner is not None and sandbox.route(api, update, owner):
         return owner
     uid, text = private_command(update)
@@ -254,6 +294,54 @@ def load_owner():
     return Telegram(settings["token"]), settings["username"], owner
 
 
+def load_group():
+    """Missing authorization is normal; invalid authorization fails closed."""
+    try:
+        private_path(GROUP_CONFIG)
+    except FileNotFoundError:
+        return None
+    private_path(GROUP_CONFIG.parent, directory=True)
+    gid = json.loads(GROUP_CONFIG.read_text())["group_id"]
+    if type(gid) is not int or gid >= 0:
+        raise ValueError("Invalid group authorization")
+    return gid
+
+
+def authorize_group():
+    """Run locally with the polling service stopped. Never store message text."""
+    if not sys.stdin.isatty() or sys.platform != "linux" or os.getuid() == 0:
+        raise SystemExit("Run interactively as the Ubuntu user, without sudo.")
+    if load_group() is not None:
+        raise SystemExit("A group is already authorized. Existing settings preserved.")
+    api, expected, owner = load_owner()
+    username = check_bot(api, expected)
+    nonce = secrets.token_hex(8)
+    command = "/authorizehere@" + username.lower() + " " + nonce
+    pending = api.call("getUpdates", offset=-1, timeout=0, allowed_updates=["message"])
+    offset = pending[-1]["update_id"] + 1 if pending else 0
+    print("In the intended private group only, send this one-time command:")
+    print(command)
+    deadline = time.monotonic() + 300
+    while time.monotonic() < deadline:
+        for update in api.call("getUpdates", offset=offset, timeout=25,
+                               allowed_updates=["message"]):
+            offset = update["update_id"] + 1
+            gid, uid, raw = group_sender(update)
+            if time.monotonic() >= deadline:
+                break
+            if uid != owner or raw != command:
+                continue
+            if input("Authorize this group for /ask only? Type YES: ") != "YES":
+                raise SystemExit("Authorization cancelled.")
+            private_path(GROUP_CONFIG.parent, directory=True)
+            fd = os.open(GROUP_CONFIG, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+            with os.fdopen(fd, "w") as out:
+                json.dump({"group_id": gid}, out)
+            print("Group authorization saved locally. Restart the polling service.")
+            return
+    raise SystemExit("Authorization expired. Nothing saved.")
+
+
 def check_bot(api, expected):
     account = api.call("getMe")
     if not expected or account.get("username", "").lower() != expected.lower():
@@ -266,10 +354,13 @@ def check_bot(api, expected):
 def service():
     try:
         api, expected, owner = load_owner()
+        group_id = load_group()
     except (OSError, ValueError, TypeError, KeyError):
         print("Missing or unsafe beta configuration. Check --configure.", file=sys.stderr)
         raise SystemExit(78)
-    sandbox = TestGroupSession(check_bot(api, expected))
+    username = check_bot(api, expected)
+    sandbox = TestGroupSession(username)
+    group = GroupQuestions(group_id, username) if group_id is not None else None
     # Skip stale commands after downtime, including an interrupted /update.
     types = ["message"]
     pending = api.call("getUpdates", offset=-1, timeout=0, allowed_updates=types)
@@ -278,7 +369,7 @@ def service():
     while True:
         for update in api.call("getUpdates", offset=offset, timeout=25, allowed_updates=types):
             offset = update["update_id"] + 1
-            handle(api, update, owner, None, sandbox)
+            handle(api, update, owner, None, sandbox, group)
 
 
 def main(configure=False):
@@ -320,10 +411,13 @@ if __name__ == "__main__":
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--configure", action="store_true", help="Pair once and save credentials on Ubuntu")
     modes.add_argument("--service", action="store_true", help="Run with the saved owner, without pairing")
+    modes.add_argument("--authorize-group", action="store_true", help="Authorize one private group with the service stopped")
     args = parser.parse_args()
     try:
         if args.service:
             service()
+        elif args.authorize_group:
+            authorize_group()
         else:
             main(args.configure)
     except KeyboardInterrupt:
