@@ -474,3 +474,25 @@ class ClipSelection(unittest.TestCase):
         self.assertEqual(c.preview("qwen3.5:4b", True), 0)
         self.assertEqual(chat.call_count, 2)
         self.assertIn("missing dog", chat.call_args.args[0]["messages"][-1]["content"])
+
+    @patch("builtins.print")
+    @patch("builtins.input", side_effect=["w", "k", "", "w", "q"])
+    @patch("select_clips.write_item", side_effect=["Keep this.", "Drop this."])
+    def test_broadcast_review(self, writer, ask, output):
+        import select_clips as c
+        spans = [c.parse_span(s) for s in ("2-4", "56-59", "78-81")]
+        self.assertEqual(c.preview("qwen3.5:4b", spans=spans, broadcast=True), 0)
+        draft = output.call_args.args[0]
+        self.assertIn("100 messages from 6 contributors", draft)
+        self.assertIn("Keep this.", draft)
+        self.assertNotIn("Drop this.", draft)
+        self.assertNotIn("Blocked.", draft)
+        self.assertIn("Cal: A man of leisure.", draft)
+
+    @patch("builtins.print")
+    @patch("builtins.input", side_effect=["w", ""])
+    @patch("select_clips.write_item", return_value="Unapproved")
+    def test_broadcast_defaults_to_skip(self, writer, ask, output):
+        import select_clips as c
+        c.preview("qwen3.5:4b", spans=[c.parse_span("2-4")], broadcast=True)
+        self.assertIn("No broadcast drafted", output.call_args.args[0])

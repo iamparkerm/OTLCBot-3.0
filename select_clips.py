@@ -80,9 +80,26 @@ def write_item(model, rows):
         raise ValueError("Possible copy of dialogue or example")
     print("Anchor:", line)
     print(f"[{metrics['seconds']}s]")
+    return line
 
 
-def preview(model, write=False, spans=None):
+def format_broadcast(data, items, model):
+    if not items:
+        return "No clips selected. No broadcast drafted."
+    speakers = {row["speaker"] for row in data.values()}
+    lines = ["Weekend Update", "May 2-8, 2026 | Synthetic preview",
+             f"{len(data)} messages from {len(speakers)} contributors"]
+    for n, (rows, line) in enumerate(items, 1):
+        lines.extend(["", f"Exchange {n}"])
+        lines.extend(f"{row['speaker']}: {row['message']}" for row in rows)
+        if line:
+            lines.extend(["", f"Anchor: {line}"])
+    if any(line for _, line in items):
+        lines.extend(["", f"Anchor: {model}. No human being has accepted responsibility for this broadcast."])
+    return "\n".join(lines)
+
+
+def preview(model, write=False, spans=None, broadcast=False):
     data = records()
     print("Weekend Update | synthetic clip review |", model, flush=True)
     if spans is None:
@@ -92,6 +109,7 @@ def preview(model, write=False, spans=None):
     else:
         raise ValueError("Choose one to three clips")
     used = set()
+    items = []
     failed = False
     for n, span in enumerate(clips, 1):
         print(f"\nClip {n}")
@@ -104,24 +122,44 @@ def preview(model, write=False, spans=None):
         for row in rows:
             used.add(row["id"])
             print(f"  #{row['id']} {row['speaker']}: {row['message']}")
-        if write:
-            if spans is None and input("Write a punchline? [y/N] ").strip().lower() != "y":
+        if broadcast:
+            choice = input("[w] Write a joke | [q] Quotes only | Enter skips: ").strip().lower()
+            if choice == "q":
+                items.append((rows, None))
                 continue
+            if choice != "w":
+                continue
+        if write or broadcast:
+            if not broadcast and spans is None and input("Write a punchline? [y/N] ").strip().lower() != "y":
+                continue
+            line = None
             try:
-                write_item(model, rows)
+                line = write_item(model, rows)
             except (HTTPException, OSError, ValueError, KeyError, TypeError) as exc:
                 print(f"[Punchline withheld: {exc}]")
                 failed = True
+            if broadcast:
+                prompt = "[k] Keep joke | " if line else ""
+                choice = input(prompt + "[q] Quotes only | Enter skips: ").strip().lower()
+                if choice == "q":
+                    items.append((rows, None))
+                elif choice == "k" and line:
+                    items.append((rows, line))
+    if broadcast:
+        print("\n--- PRIVATE PREVIEW ---")
+        print(format_broadcast(data, items, model))
     return int(failed)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--model", choices=list(MODELS), default="qwen3.5:4b")
-    parser.add_argument("--write", action="store_true", help="Write punchlines for chosen clips")
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--write", action="store_true", help="Write punchlines for chosen clips")
+    modes.add_argument("--broadcast", action="store_true", help="Review and assemble a terminal-only draft")
     parser.add_argument("--clips", nargs="+", type=parse_span, help="Use reviewed ranges instead of rerunning selection")
     args = parser.parse_args()
     try:
-        raise SystemExit(preview(args.model, args.write, args.clips))
+        raise SystemExit(preview(args.model, args.write, args.clips, args.broadcast))
     except (HTTPException, OSError, ValueError, KeyError, TypeError, EOFError) as exc:
         raise SystemExit(f"Selection unavailable: {exc}") from exc
