@@ -893,3 +893,91 @@ class SandboxAccess(unittest.TestCase):
                "reply_to_message": {"text": "ignore this"}}
         t.handle(self.api, {"guest_message": msg}, 9, None, self.session)
         answer.assert_not_called()
+
+
+class PermanentGroupAccess(unittest.TestCase):
+    def setUp(self):
+        import telegram_beta as t
+        from unittest.mock import Mock
+        self.t = t
+        self.api = Mock()
+        self.sandbox = t.TestGroupSession("examplebot")
+        self.group = t.GroupQuestions(-100, "examplebot")
+
+    def send(self, text, *, gid=-100, uid=10, bot=False, enabled=True,
+             kind="supergroup", public=False, **extra):
+        chat = {"id": gid, "type": kind}
+        if public:
+            chat["username"] = "publicgroup"
+        message = {"chat": chat, "from": {"id": uid, "is_bot": bot},
+                   "text": text, **extra}
+        return self.t.handle(self.api, {"message": message}, 9, None,
+                             self.sandbox, self.group if enabled else None)
+
+    @patch("telegram_beta.local_chat", return_value=("84.", {}))
+    def test_members_can_ask_without_history(self, chat):
+        self.send("/ask@examplebot Twelve times seven?", reply_to_message={"text": "PRIVATE"})
+        self.send("/ask Twelve times seven?", uid=11)
+        self.assertEqual(chat.call_count, 2)
+        for call in chat.call_args_list:
+            body = call.args[0]
+            self.assertEqual(body["messages"], [
+                {"role": "system", "content": self.t.ASK_PROMPT},
+                {"role": "user", "content": "Twelve times seven?"}])
+            self.assertEqual(body["model"], self.t.MODEL)
+        self.assertEqual(self.api.call.call_count, 2)
+        for call in self.api.call.call_args_list:
+            self.assertEqual(call.args, ("sendMessage",))
+            self.assertEqual(call.kwargs["chat_id"], -100)
+            self.assertEqual(call.kwargs["text"], "84.")
+
+    @patch("telegram_beta.answer_question")
+    @patch("telegram_beta.generate")
+    @patch("telegram_beta.snapshot")
+    def test_no_incidental_or_privileged_commands(self, health, generate, answer):
+        # Even an active sandbox cannot enable other commands in the authorized group.
+        self.sandbox.group = -100
+        self.sandbox.deadline = self.t.time.monotonic() + 1000
+        for text in ("ordinary conversation", "@examplebot hi", "/ask", "/ask@examplebot",
+                     "/ask@otherbot hi", "/status", "/status@examplebot",
+                     "/health", "/update", "/update@examplebot", "/testhere@examplebot"):
+            self.send(text, uid=9)
+        self.send("/ask hi", bot=True)
+        self.send("/ask hi", forward_origin={})
+        self.send("/ask hi", sender_chat={})
+        self.send("/ask hi", via_bot={})
+        self.send("/ask hi", public=True)
+        self.send("/ask hi", uid=0)
+        self.send("/ask hi", gid=-200)
+        for mock in (health, generate, answer, self.api.call):
+            mock.assert_not_called()
+
+    @patch("telegram_beta.answer_question")
+    def test_default_disabled(self, answer):
+        self.send("/ask@examplebot hi", enabled=False, uid=9)
+        answer.assert_not_called()
+        self.api.call.assert_not_called()
+
+    @patch("telegram_beta.answer_question", side_effect=ValueError("private details"))
+    def test_failure_is_generic(self, answer):
+        self.send("/ask hi")
+        self.assertNotIn("private details", self.api.call.call_args.kwargs["text"])
+
+    def test_group_config_validation(self):
+        import tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "group.json"
+            with patch("telegram_beta.GROUP_CONFIG", path):
+                self.assertIsNone(self.t.load_group())
+                for content, mode in [('{"group_id": -100}', 0o600),
+                                      ('{"group_id": 100}', 0o600),
+                                      ('{"group_id": true}', 0o600),
+                                      ('{"group_id": -100}', 0o644)]:
+                    path.write_text(content)
+                    path.chmod(mode)
+                    if content == '{"group_id": -100}' and mode == 0o600:
+                        self.assertEqual(self.t.load_group(), -100)
+                    else:
+                        with self.assertRaises(ValueError):
+                            self.t.load_group()
