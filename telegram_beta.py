@@ -12,6 +12,7 @@ import time
 from http.client import HTTPSConnection, HTTPException
 
 from server_health import snapshot
+from weekly_local import local_chat
 from select_clips import checked_clip, format_broadcast, records, select, write_item
 
 MODEL = "qwen3.5:4b"
@@ -68,6 +69,23 @@ def generate():
     return format_broadcast(data, items, MODEL)
 
 
+def answer_question(question):
+    if len(question) > 1500:
+        return "Please keep the question under 1,500 characters."
+    answer, _ = local_chat({
+        "model": MODEL, "think": False, "stream": False, "keep_alive": 0,
+        "truncate": False, "shift": False,
+        "options": {"temperature": 0.4, "num_ctx": 4096, "num_predict": 256},
+        "messages": [
+            {"role": "system", "content": "Answer the current question in under 80 words. "
+             "You have no chat history, personal knowledge of members, tools or web access. "
+             "Say when uncertain. Do not invent statements about group members."},
+            {"role": "user", "content": question},
+        ],
+    })
+    return answer[:1800]
+
+
 class TestGroupSession:
     """One temporary sandbox per running service. No membership or message store."""
     def __init__(self, username):
@@ -97,7 +115,11 @@ class TestGroupSession:
             return True
         if uid is not None or not self.deadline:
             return False
-        msg = update.get("message") or {}
+        guest = "guest_message" in update
+        msg = update.get("guest_message" if guest else "message") or {}
+        query_id = msg.get("guest_query_id")
+        if guest and (not isinstance(query_id, str) or not query_id):
+            return False
         chat, sender = msg.get("chat") or {}, msg.get("from") or {}
         gid = chat.get("id")
         if (chat.get("type") not in ("group", "supergroup") or chat.get("username")
@@ -106,8 +128,9 @@ class TestGroupSession:
                 or any(k in msg for k in ("sender_chat", "forward_origin", "via_bot",
                                           "is_automatic_forward", "forward_date"))):
             return False
-        command = (msg.get("text") or "").lower()
-        if self.group is None and command == "/testhere" + self.suffix:
+        raw = (msg.get("text") or "").strip()
+        command = raw.lower()
+        if not guest and self.group is None and command == "/testhere" + self.suffix:
             self.group = gid
             self.deadline = now + 3600
             api.call("sendMessage", chat_id=gid, text=(
@@ -116,18 +139,50 @@ class TestGroupSession:
             return True
         if self.group != gid:
             return False
+        parts = raw.split(maxsplit=1)
+        if len(parts) == 2 and parts[0].lower() in (self.suffix, "/ask" + self.suffix):
+            try:
+                answer = answer_question(parts[1])
+            except (OSError, HTTPException, ValueError, KeyError, TypeError):
+                answer = "No complete answer from the local model. Try a shorter question."
+            if time.monotonic() >= self.deadline:
+                return True
+            content = {"message_text": answer, "link_preview_options": {"is_disabled": True}}
+            if guest:
+                api.call("answerGuestQuery", guest_query_id=query_id, result={
+                    "type": "article", "id": secrets.token_hex(8), "title": "Local answer",
+                    "input_message_content": content})
+            else:
+                api.call("sendMessage", chat_id=gid, text=answer,
+                         link_preview_options={"is_disabled": True})
+            return True
+        if guest:
+            return False
         if command == "/status" + self.suffix:
             api.call("sendMessage", chat_id=gid, text="Test group online. Fictional week only.")
             return True
         if command == "/update" + self.suffix:
+            api.call("sendMessage", chat_id=gid, text="Preparing a synthetic Weekend Update…")
             try:
                 report = generate()
-            except (OSError, HTTPException, ValueError, TypeError, KeyError):
+            except (OSError, HTTPException):
+                report = "Weekend Update unavailable. Local model connection failed."
+            except (ValueError, TypeError, KeyError):
+                report = "Weekend Update unavailable. The model returned an unusable selection."
+            else:
+                if not isinstance(report, str) or not report.startswith("Weekend Update\n") or "Synthetic preview" not in report:
+                    report = "No valid synthetic preview. Nothing published."
+                elif len(report.encode("utf-16-le")) > 8000:
+                    report = "Synthetic preview too long to send."
+            if time.monotonic() >= self.deadline:
+                self.reset()
+                api.call("sendMessage", chat_id=owner, text="Test session expired before delivery. Restart with /testgroup.")
                 return True
-            if (time.monotonic() < self.deadline and report.startswith("Weekend Update\n")
-                    and "Synthetic preview" in report and len(report.encode("utf-16-le")) <= 8000):
+            try:
                 api.call("sendMessage", chat_id=gid, text=report,
                          link_preview_options={"is_disabled": True})
+            except (OSError, HTTPException, RuntimeError):
+                api.call("sendMessage", chat_id=owner, text="Could not confirm group delivery. Check the test group before retrying.")
             return True
         return False
 
@@ -208,11 +263,12 @@ def service():
         raise SystemExit(78)
     sandbox = TestGroupSession(check_bot(api, expected))
     # Skip stale commands after downtime, including an interrupted /update.
-    pending = api.call("getUpdates", offset=-1, timeout=0, allowed_updates=["message"])
+    types = ["message", "guest_message"]
+    pending = api.call("getUpdates", offset=-1, timeout=0, allowed_updates=types)
     offset = pending[-1]["update_id"] + 1 if pending else 0
     print("Private beta ready. Synthetic inputs only.", file=sys.stderr)
     while True:
-        for update in api.call("getUpdates", offset=offset, timeout=25, allowed_updates=["message"]):
+        for update in api.call("getUpdates", offset=offset, timeout=25, allowed_updates=types):
             offset = update["update_id"] + 1
             handle(api, update, owner, None, sandbox)
 

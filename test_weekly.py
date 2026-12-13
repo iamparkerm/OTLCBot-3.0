@@ -801,7 +801,9 @@ class SandboxAccess(unittest.TestCase):
         generate.return_value = "Weekend Update\nSynthetic preview"
         self.send("/update@ExampleBot")
         generate.assert_called_once_with()
-        self.assertEqual(self.api.call.call_count, 2)
+        self.assertEqual(self.api.call.call_count, 3)
+        self.assertIn("Preparing", self.api.call.call_args_list[1].kwargs["text"])
+        self.assertEqual(self.api.call.call_args.kwargs["text"], generate.return_value)
         for call in self.api.call.call_args_list:
             self.assertEqual(call.kwargs["chat_id"], -10)
         self.send("/endtest", chat=9)
@@ -827,4 +829,71 @@ class SandboxAccess(unittest.TestCase):
         self.enable()
         generate.return_value = "Not a synthetic preview"
         self.send("/update@examplebot")
-        self.api.call.assert_not_called()
+        self.assertIn("No valid", self.api.call.call_args.kwargs["text"])
+
+    @patch("telegram_beta.generate", side_effect=TimeoutError("private details"))
+    def test_group_failure_feedback(self, generate):
+        self.enable()
+        self.send("/update@examplebot ")
+        self.assertEqual(self.api.call.call_count, 2)
+        self.assertIn("connection failed", self.api.call.call_args.kwargs["text"])
+        self.assertNotIn("private details", str(self.api.call.call_args_list))
+
+    @patch("telegram_beta.generate", return_value="Weekend Update\nSynthetic preview")
+    def test_group_expiration_during_generation(self, generate):
+        self.enable()
+        end = self.session.deadline
+        with patch("telegram_beta.time.monotonic", side_effect=[end-1, end+1]):
+            self.send("/update@examplebot")
+        self.assertEqual(self.api.call.call_args.kwargs["chat_id"], 9)
+        self.assertIsNone(self.session.group)
+
+    @patch("telegram_beta.generate", return_value="Weekend Update\nSynthetic preview")
+    def test_delivery_error_private(self, generate):
+        self.enable()
+        self.api.call.side_effect = [None, RuntimeError("Telegram HTTP 403"), None]
+        self.send("/update@examplebot")
+        self.assertEqual(self.api.call.call_args.kwargs["chat_id"], 9)
+        self.assertIn("confirm group delivery", self.api.call.call_args.kwargs["text"])
+
+    @patch("telegram_beta.local_chat", return_value=("An answer", {}))
+    def test_question_only(self, chat):
+        self.enable()
+        for prefix in ("@ExampleBot", "/ask@examplebot"):
+            self.send(prefix + " What is RAM?", reply_to_message={"text": "unrelated text"})
+            body = chat.call_args.args[0]
+            self.assertEqual(body["messages"][1], {"role": "user", "content": "What is RAM?"})
+            self.assertNotIn("unrelated text", str(body))
+            self.assertEqual(body["keep_alive"], 0)
+            self.assertEqual(self.api.call.call_args.kwargs["chat_id"], -10)
+        self.assertEqual(chat.call_count, 2)
+
+    @patch("telegram_beta.answer_question")
+    def test_no_incidental_questions(self, answer):
+        self.enable()
+        for text in ("Hi @examplebot why?", "@examplebot", "@examplebot2 why?", "why?"):
+            self.send(text)
+        self.send("@examplebot why?", sender=10)
+        self.send("@examplebot why?", chat=-11)
+        self.send("@examplebot why?", forward_origin={})
+        self.send("/endtest", chat=9)
+        self.send("@examplebot why?")
+        answer.assert_not_called()
+
+    @patch("telegram_beta.answer_question", return_value="Local response")
+    def test_guest_mention(self, answer):
+        import telegram_beta as t
+        self.enable()
+        msg = {"chat": {"type": "group", "id": -10}, "from": {"id": 9, "is_bot": False},
+               "text": "@examplebot Explain stars", "guest_query_id": "guest",
+               "reply_to_message": {"text": "ignore this"}}
+        for invalid in ({"guest_query_id": ""}, {"from": {"id": 8, "is_bot": False}},
+                        {"chat": {"type": "group", "id": -20}}, {"text": "/health@examplebot"}):
+            self.session.route(self.api, {"guest_message": msg | invalid}, 9)
+        answer.assert_not_called()
+        t.handle(self.api, {"guest_message": msg}, 9, None, self.session)
+        answer.assert_called_once_with("Explain stars")
+        args = self.api.call.call_args
+        self.assertEqual(args.args[0], "answerGuestQuery")
+        self.assertEqual(args.kwargs["guest_query_id"], "guest")
+        self.assertEqual(args.kwargs["result"]["input_message_content"]["message_text"], "Local response")
