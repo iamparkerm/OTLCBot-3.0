@@ -425,3 +425,27 @@ class WeekendDesk(unittest.TestCase):
         self.assertEqual(d.preview("gpt-oss:20b"), 1)
         self.assertIn("Last joke.", str(output.call_args_list))
         self.assertNotIn("beaver", str(output.call_args_list))
+
+class ClipSelection(unittest.TestCase):
+    def test_ranges(self):
+        import select_clips as c
+        data = c.records()
+        for a, b in [(True, 3), (99, 101), (4, 2), (4, 4), (1, 6)]:
+            with self.assertRaises(ValueError):
+                c.checked_clip(dict(start=a, end=b), data, set())
+        with self.assertRaisesRegex(ValueError, "overlapping"):
+            c.checked_clip(dict(start=2, end=4), data, {3})
+        with self.assertRaisesRegex(ValueError, "one speaker"):
+            c.checked_clip(dict(start=1, end=2), {1: data[1], 2: data[1]}, set())
+
+    @patch("builtins.print")
+    @patch("select_clips.local_chat")
+    def test_preview_shows_originals_even_after_bad_range(self, chat, output):
+        import select_clips as c
+        chat.return_value = w.json.dumps({"clips": [dict(start=a, end=b)
+            for a, b in [(2, 4), (3, 5), (78, 81)]]}), {}
+        self.assertEqual(c.preview("qwen3.5:4b"), 1)
+        self.assertIn("#3 Cal: That was ONE soup incident.", str(output.call_args_list))
+        self.assertIn("overlapping clips", str(output.call_args_list))
+        self.assertIn("#81 Cal: A man of leisure.", str(output.call_args_list))
+        self.assertEqual(len(w.json.loads(chat.call_args.args[0]["messages"][1]["content"])), 100)
