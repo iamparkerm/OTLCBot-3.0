@@ -392,3 +392,36 @@ class Column(unittest.TestCase):
         self.assertIn("Norm Macdonald", system["content"])
         self.assertEqual(len(source["content"].split("\n\n")), 3)
         self.assertEqual(output.call_args_list[-2].args[0], "Weekend Update")
+
+class WeekendDesk(unittest.TestCase):
+    def test_anchor_reference_only(self):
+        import weekend_desk as d
+        for model in d.MODELS:
+            named, plain = [d.request(model, d.SETUPS[0], flag) for flag in (True, False)]
+            self.assertIn("Norm Macdonald", named["messages"][0]["content"])
+            self.assertNotIn("Macdonald", str(plain))
+            named["messages"][0]["content"] = d.RULES
+            self.assertEqual(named, plain)
+
+    @patch("builtins.print")
+    @patch("weekend_desk.local_chat")
+    def test_three_separate_items(self, chat, output):
+        import weekend_desk as d
+        chat.return_value = "A short observation.", {"seconds": 1}
+        self.assertEqual(d.preview("qwen3.5:4b"), 0)
+        self.assertEqual(chat.call_count, 3)
+        for call, setup in zip(chat.call_args_list, d.SETUPS):
+            turns = call.args[0]["messages"]
+            self.assertEqual([t["role"] for t in turns],
+                             ["system"] + ["user", "assistant"] * 3 + ["user"])
+            self.assertEqual(turns[-1]["content"], setup)
+
+    @patch("builtins.print")
+    @patch("weekend_desk.local_chat")
+    def test_copy_and_failure_are_isolated(self, chat, output):
+        import weekend_desk as d
+        chat.side_effect = [(d.EXAMPLES[0][1], {}), ValueError("Incomplete answer"),
+                            ("Last joke.", {"seconds": 1})]
+        self.assertEqual(d.preview("gpt-oss:20b"), 1)
+        self.assertIn("Last joke.", str(output.call_args_list))
+        self.assertNotIn("beaver", str(output.call_args_list))
