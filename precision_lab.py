@@ -73,6 +73,17 @@ def grade(answer, used, total):
     return "wrong"
 
 
+def score_response(answer, used, total):
+    """Accept one exact Markdown wrapper for offline arithmetic scoring only."""
+    lines = answer.strip().splitlines() if isinstance(answer, str) else []
+    fenced = len(lines) >= 3 and lines[0] in ("```json", "```") and lines[-1] == "```"
+    payload = "\n".join(lines[1:-1]) if fenced else answer
+    result = grade(payload, used, total)
+    if result == "format":
+        return "invalid", "unscored"
+    return ("fenced" if fenced else "strict"), result
+
+
 def run(model):
     print("\n", model, flush=True)
     warm = ask(model, prompt("Say OK."))
@@ -101,16 +112,21 @@ def run(model):
         print(f"{group}: {score}/{len(cases)}", flush=True)
         hits += score
         count += len(cases)
-    results = {"correct": 0, "wrong": 0, "format": 0}
+    results = {"correct": 0, "wrong": 0, "unscored": 0}
+    formats = {"strict": 0, "fenced": 0, "invalid": 0}
     for used, total in READINGS:
         data = ask(model, arithmetic(used, total))
         tokens += data["eval_count"]
         ns += data["eval_duration"]
         answer = data["message"].get("content", "")
-        status = grade(answer, used, total) if data.get("done") and data.get("done_reason") != "length" else "format"
+        if data.get("done") and data.get("done_reason") != "length":
+            form, status = score_response(answer, used, total)
+        else:
+            form, status = "invalid", "unscored"
+        formats[form] += 1
         results[status] += 1
-        print(used, "/", total, status, ascii(answer)[:160], flush=True)
-    print(f"{model} routing {hits}/{count}, math {results}, warm generation {tokens*1e9/ns:.2f} tokens/s",
+        print(used, "/", total, form, status, ascii(answer)[:160], flush=True)
+    print(f"{model} routing {hits}/{count}, math {results}, format {formats}, warm generation {tokens*1e9/ns:.2f} tokens/s",
           flush=True)
 
 
