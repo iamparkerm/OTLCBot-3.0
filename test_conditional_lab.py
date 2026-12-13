@@ -54,3 +54,15 @@ class ConditionalTests(unittest.TestCase):
             self.assertEqual(messages[-1]["tool_call_id"], "example")
             self.assertEqual(json.loads(messages[-1]["content"]), {"available_gib": float(value)})
         output.assert_called_with("Strict decisions: 7/7. No tools executed.")
+
+    def test_explained_stop(self):
+        reply = {"role": "assistant", "content": "Exactly 8 GiB.\n\nSTOP"}
+        self.assertEqual(lab.decision(reply), "other text")
+        self.assertEqual(lab.route(reply), "no call")
+        self.assertEqual(lab.route(answer(lab.LIST)), lab.LIST)
+
+    def test_missing_or_invalid_is_not_no_call(self):
+        for reply in (None, {}, {"role": "assistant", "content": "  "},
+                      {"role": "assistant", "content": "STOP", "tool_calls": None},
+                      answer("unknown")):
+            self.assertEqual(lab.route(reply), "invalid")
