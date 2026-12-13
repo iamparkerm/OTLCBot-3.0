@@ -1,8 +1,12 @@
-"""Foreground, single-owner Telegram beta. Synthetic inputs only, no saved secrets."""
+"""Single-owner synthetic beta. Optional one-time setup and systemd mode."""
+import argparse
 import getpass
 import json
+import os
+from pathlib import Path
 import re
 import secrets
+import stat
 import sys
 import time
 from http.client import HTTPSConnection, HTTPException
@@ -10,6 +14,7 @@ from http.client import HTTPSConnection, HTTPException
 from select_clips import checked_clip, format_broadcast, records, select, write_item
 
 MODEL = "qwen3.5:4b"
+CONFIG = Path.home() / ".config" / "otlc-beta" / "owner.json"
 
 
 class Telegram:
@@ -89,18 +94,70 @@ def handle(api, update, owner, code):
     return owner
 
 
-def main():
-    if not sys.stdin.isatty():
-        raise SystemExit("Run interactively in an SSH terminal.")
-    expected = input("New beta username (without @): ").strip().lstrip("@")
-    api = Telegram(getpass.getpass("New beta bot token (hidden): ").strip())
+def private_path(path, directory=False):
+    info = path.lstat()
+    kind = stat.S_ISDIR if directory else stat.S_ISREG
+    if (not kind(info.st_mode) or info.st_uid != os.getuid()
+            or stat.S_IMODE(info.st_mode) != (0o700 if directory else 0o600)):
+        raise ValueError("Unsafe file permissions")
+
+
+def save_owner(token, username, owner):
+    CONFIG.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    private_path(CONFIG.parent, directory=True)
+    fd = os.open(CONFIG, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+    with os.fdopen(fd, "w") as out:
+        json.dump(dict(token=token, username=username, owner=owner), out)
+    private_path(CONFIG)
+
+
+def load_owner():
+    private_path(CONFIG.parent, directory=True)
+    private_path(CONFIG)
+    settings = json.loads(CONFIG.read_text())
+    owner = settings["owner"]
+    if type(owner) is not int or owner <= 0 or not settings["username"]:
+        raise ValueError("Invalid owner configuration")
+    return Telegram(settings["token"]), settings["username"], owner
+
+
+def check_bot(api, expected):
     account = api.call("getMe")
     if not expected or account.get("username", "").lower() != expected.lower():
         raise SystemExit("Username mismatch. Stopping before polling.")
     if api.call("getWebhookInfo").get("url"):
         raise SystemExit("This bot has a webhook. Use a separate new beta bot.")
+    return account["username"]
+
+
+def service():
+    try:
+        api, expected, owner = load_owner()
+    except (OSError, ValueError, TypeError, KeyError):
+        print("Missing or unsafe beta configuration. Check --configure.", file=sys.stderr)
+        raise SystemExit(78)
+    check_bot(api, expected)
+    # Skip stale commands after downtime, including an interrupted /update.
+    pending = api.call("getUpdates", offset=-1, timeout=0, allowed_updates=["message"])
+    offset = pending[-1]["update_id"] + 1 if pending else 0
+    print("Private beta ready. Synthetic inputs only.", file=sys.stderr)
+    while True:
+        for update in api.call("getUpdates", offset=offset, timeout=25, allowed_updates=["message"]):
+            offset = update["update_id"] + 1
+            handle(api, update, owner, None)
+
+
+def main(configure=False):
+    if not sys.stdin.isatty():
+        raise SystemExit("Run interactively in an SSH terminal.")
+    if configure and (sys.platform != "linux" or os.getuid() == 0 or CONFIG.exists()):
+        raise SystemExit("Configure once as the Ubuntu user, without sudo. Existing settings are preserved.")
+    expected = input("Beta username (without @): ").strip().lstrip("@")
+    token = getpass.getpass("Beta bot token (hidden): ").strip()
+    api = Telegram(token)
+    username = check_bot(api, expected)
     code = secrets.token_hex(8)
-    print(f"Send this privately to @{account['username']} within five minutes: /pair {code}")
+    print(f"Send this privately to @{username} within five minutes: /pair {code}")
     deadline = time.monotonic() + 300
     owner, offset = None, 0
     while True:
@@ -109,6 +166,13 @@ def main():
             offset = update["update_id"] + 1
             if owner is None and time.monotonic() >= deadline:
                 raise SystemExit("Pairing expired. Restart to try again.")
+            if configure:
+                uid, text = private_command(update)
+                if uid and text == "/pair " + code:
+                    save_owner(token, username, uid)
+                    print("Saved private beta configuration. Ready for systemd.")
+                    return
+                continue
             owner = handle(api, update, owner, code)
             if owner is not None and code:
                 code = None
@@ -118,8 +182,16 @@ def main():
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--configure", action="store_true", help="Pair once and save credentials on Ubuntu")
+    modes.add_argument("--service", action="store_true", help="Run with the saved owner, without pairing")
+    args = parser.parse_args()
     try:
-        main()
+        if args.service:
+            service()
+        else:
+            main(args.configure)
     except KeyboardInterrupt:
         print("Beta stopped.")
     except RuntimeError as exc:

@@ -583,3 +583,68 @@ class TelegramBeta(unittest.TestCase):
         with self.assertRaises(SystemExit):
             t.main()
         call.assert_called_once_with("getMe")
+
+    @patch("telegram_beta.sys.platform", "linux")
+    @patch("telegram_beta.os.getuid", create=True, return_value=1000)
+    @patch("telegram_beta.CONFIG")
+    @patch("telegram_beta.sys.stdin.isatty", return_value=True)
+    @patch("builtins.input", return_value="examplebot")
+    @patch("telegram_beta.getpass.getpass", return_value="123:test")
+    @patch("telegram_beta.secrets.token_hex", return_value="abc")
+    @patch("telegram_beta.save_owner")
+    @patch("telegram_beta.Telegram.call")
+    def test_configure(self, call, save, code, password, user, tty, config, uid):
+        import telegram_beta as t
+        config.exists.return_value = False
+        call.side_effect = [{"username": "examplebot"}, {"url": ""},
+                            [self.message(7, "/pair wrong") | {"update_id": 1},
+                             self.message(9, "/pair abc") | {"update_id": 2}]]
+        with patch("builtins.print"):
+            t.main(True)
+        save.assert_called_once_with("123:test", "examplebot", 9)
+        config.exists.return_value = True
+        with self.assertRaises(SystemExit):
+            t.main(True)
+        self.assertEqual(password.call_count, 1)
+
+    @patch("builtins.print")
+    @patch("telegram_beta.load_owner")
+    @patch("telegram_beta.Telegram.call")
+    def test_saved_owner_only(self, call, load, output):
+        import telegram_beta as t
+        load.return_value = t.Telegram("123:test"), "examplebot", 9
+        call.side_effect = [{"username": "examplebot"}, {"url": ""},
+                            [self.message(9, "/update") | {"update_id": 2}],
+                            [self.message(8, "/pair abc") | {"update_id": 3},
+                             self.message(8, "/status") | {"update_id": 4},
+                             self.message(9, "/status") | {"update_id": 5}],
+                            {}, KeyboardInterrupt()]
+        with self.assertRaises(KeyboardInterrupt):
+            t.service()
+        self.assertEqual(call.call_args_list[3].kwargs["offset"], 3)
+        sends = [c.kwargs["chat_id"] for c in call.call_args_list if c.args[0] == "sendMessage"]
+        self.assertEqual(sends, [9])
+
+    @patch("telegram_beta.os.getuid", create=True, return_value=1000)
+    def test_owner_permissions(self, uid):
+        import telegram_beta as t
+        from unittest.mock import Mock
+        path = Mock()
+        info = path.lstat.return_value
+        info.st_uid = 1000
+        info.st_mode = t.stat.S_IFREG | 0o600
+        t.private_path(path)
+        for mode in [t.stat.S_IFREG | 0o644, t.stat.S_IFLNK | 0o600]:
+            info.st_mode = mode
+            with self.assertRaises(ValueError):
+                t.private_path(path)
+
+    @patch("telegram_beta.load_owner", side_effect=FileNotFoundError)
+    @patch("telegram_beta.Telegram.call")
+    @patch("builtins.print")
+    def test_service_fails_closed(self, output, call, load):
+        import telegram_beta as t
+        with self.assertRaises(SystemExit) as err:
+            t.service()
+        self.assertEqual(err.exception.code, 78)
+        call.assert_not_called()

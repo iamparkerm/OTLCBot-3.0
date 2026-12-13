@@ -1,0 +1,23 @@
+[Unit]
+Description=Weekend Update private synthetic Telegram beta
+Wants=network-online.target ollama.service
+After=network-online.target ollama.service
+
+[Service]
+Type=exec
+User=parker
+WorkingDirectory=/home/parker/projects/OTLCBot-3.0
+ExecStart=/usr/bin/python3 -B -u telegram_beta.py --service
+Restart=on-failure
+RestartSec=15s
+RestartPreventExitStatus=78
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=read-only
+InaccessiblePaths=-/home/parker/otlc-migration
+StandardOutput=null
+
+[Install]
+WantedBy=multi-user.target
