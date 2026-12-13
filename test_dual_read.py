@@ -24,7 +24,7 @@ class DualTests(unittest.TestCase):
 
     def test_order_and_ids(self):
         self.ask.side_effect = [response("uptime", "memory"), response()]
-        lab.run()
+        lab.run(compare=True)
         self.up.assert_called_once_with()
         self.ram.assert_called_once_with()
         first, last = self.ask.call_args_list
@@ -39,7 +39,7 @@ class DualTests(unittest.TestCase):
         for metrics in [("memory",), ("memory","storage"), ("uptime","uptime")]:
             self.ask.return_value = response(*metrics)
             with self.assertRaises(ValueError):
-                lab.run()
+                lab.run(compare=True)
         self.confirm.assert_not_called()
         self.up.assert_not_called()
         self.ram.assert_not_called()
@@ -47,7 +47,7 @@ class DualTests(unittest.TestCase):
     def test_decline(self):
         self.ask.return_value = response("memory","uptime")
         self.confirm.return_value = ""
-        lab.run()
+        lab.run(compare=True)
         self.ask.assert_called_once()
         self.up.assert_not_called()
         self.ram.assert_not_called()
@@ -55,7 +55,23 @@ class DualTests(unittest.TestCase):
     def test_no_loop(self):
         self.ask.return_value = response("memory","uptime")
         with self.assertRaises(ValueError):
-            lab.run()
+            lab.run(compare=True)
         self.assertEqual(self.ask.call_count, 2)
+        self.up.assert_called_once()
+        self.ram.assert_called_once()
+
+    def test_regression(self):
+        result = lab.report({"uptime": "0d 16h 43m", "memory": "5.3 of 30.6 GiB in use"})
+        self.assertEqual(result, "Uptime: 0d 16h 43m. RAM available: approximately 82.7% (25.3 of 30.6 GiB).")
+
+    def test_invalid_readings(self):
+        for value in ("unavailable", "5 of 4 GiB in use", "0 of 0 GiB in use"):
+            with self.assertRaises(ValueError):
+                lab.report({"memory": value, "uptime": "1d"})
+
+    def test_default_no_second_inference(self):
+        self.ask.return_value = response("memory", "uptime")
+        lab.run()
+        self.ask.assert_called_once()
         self.up.assert_called_once()
         self.ram.assert_called_once()
