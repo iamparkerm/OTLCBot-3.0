@@ -32,7 +32,7 @@ def report(readings):
             f"{pct}% ({available} of {total} GiB).")
 
 
-def run(compare=True):
+def run(compare=False):
     print(DUAL[0])
     messages = [{"role": "system", "content": SYSTEM},
                 {"role": "user", "content": DUAL[0]}]
