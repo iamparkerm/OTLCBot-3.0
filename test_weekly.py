@@ -753,3 +753,78 @@ class WeeklyDelivery(unittest.TestCase):
             with self.assertRaises(ValueError):
                 s.deliver()
         api.call.assert_not_called()
+
+class SandboxAccess(unittest.TestCase):
+    def setUp(self):
+        import telegram_beta as t
+        from unittest.mock import Mock
+        self.api = Mock()
+        self.session = t.TestGroupSession("ExampleBot")
+
+    def send(self, text, chat=-10, sender=9, **extra):
+        import telegram_beta as t
+        message = {"chat": {"id": chat, "type": "private" if chat > 0 else "supergroup"},
+                   "from": {"id": sender, "is_bot": False}, "text": text}
+        message.update(extra)
+        return t.handle(self.api, {"message": message}, 9, None, self.session)
+
+    def enable(self):
+        self.send("/testgroup", chat=9)
+        self.send("/testhere@ExampleBot")
+        self.assertEqual(self.session.group, -10)
+        self.api.reset_mock()
+
+    @patch("telegram_beta.generate")
+    def test_default_off_and_owner_only(self, generate):
+        self.send("/testgroup", chat=8, sender=8)
+        self.send("/testhere@ExampleBot")
+        self.send("/update@examplebot")
+        self.api.call.assert_not_called()
+        self.enable()
+        for text in ("/update", "/update@otherbot", "/update@examplebot Hi", "hello"):
+            self.send(text)
+        for changes in ({"chat": -11}, {"sender": 8}, {"sender_chat": {}},
+                        {"forward_origin": {}}, {"via_bot": {}}, {"sender": True}):
+            self.send("/update@examplebot", **changes)
+        self.api.call.assert_not_called()
+        generate.assert_not_called()
+
+    @patch("telegram_beta.snapshot")
+    @patch("telegram_beta.generate")
+    def test_private_health_and_synthetic_delivery(self, generate, health):
+        self.enable()
+        self.send("/health@examplebot")
+        self.send("/health")
+        self.api.call.assert_not_called()
+        health.assert_not_called()
+        self.send("/status@ExampleBot")
+        generate.return_value = "Weekend Update\nSynthetic preview"
+        self.send("/update@ExampleBot")
+        generate.assert_called_once_with()
+        self.assertEqual(self.api.call.call_count, 2)
+        for call in self.api.call.call_args_list:
+            self.assertEqual(call.kwargs["chat_id"], -10)
+        self.send("/endtest", chat=9)
+        self.api.reset_mock()
+        self.send("/status@examplebot")
+        self.api.call.assert_not_called()
+
+    @patch("telegram_beta.time.monotonic")
+    def test_deadlines(self, clock):
+        clock.return_value = 100
+        self.send("/testgroup", chat=9)
+        clock.return_value = 400
+        self.send("/testhere@examplebot")
+        self.assertIsNone(self.session.group)
+        self.enable()
+        clock.return_value = 4000
+        self.send("/status@examplebot")
+        self.api.call.assert_not_called()
+        self.assertIsNone(self.session.group)
+
+    @patch("telegram_beta.generate")
+    def test_reject_unmarked_report(self, generate):
+        self.enable()
+        generate.return_value = "Not a synthetic preview"
+        self.send("/update@examplebot")
+        self.api.call.assert_not_called()

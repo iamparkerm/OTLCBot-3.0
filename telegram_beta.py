@@ -68,7 +68,73 @@ def generate():
     return format_broadcast(data, items, MODEL)
 
 
-def handle(api, update, owner, code):
+class TestGroupSession:
+    """One temporary sandbox per running service. No membership or message store."""
+    def __init__(self, username):
+        self.suffix = "@" + username.lower()
+        self.reset()
+
+    def reset(self):
+        self.group = None
+        self.deadline = 0
+
+    def route(self, api, update, owner):
+        uid, text = private_command(update)
+        now = time.monotonic()
+        if now >= self.deadline:
+            self.reset()
+        if uid == owner and text == "/endtest":
+            self.reset()
+            api.call("sendMessage", chat_id=owner, text="Group testing off.")
+            return True
+        if uid == owner and text == "/testgroup":
+            self.reset()
+            self.deadline = now + 300
+            api.call("sendMessage", chat_id=owner, text=(
+                "In a separate private test group only, send /testhere" + self.suffix +
+                " within 5 minutes. Everyone there can see the synthetic replies. "
+                "Send /endtest here to cancel."))
+            return True
+        if uid is not None or not self.deadline:
+            return False
+        msg = update.get("message") or {}
+        chat, sender = msg.get("chat") or {}, msg.get("from") or {}
+        gid = chat.get("id")
+        if (chat.get("type") not in ("group", "supergroup") or chat.get("username")
+                or type(gid) is not int or gid >= 0 or type(sender.get("id")) is not int
+                or sender["id"] != owner or sender.get("is_bot") is not False
+                or any(k in msg for k in ("sender_chat", "forward_origin", "via_bot",
+                                          "is_automatic_forward", "forward_date"))):
+            return False
+        command = (msg.get("text") or "").lower()
+        if self.group is None and command == "/testhere" + self.suffix:
+            self.group = gid
+            self.deadline = now + 3600
+            api.call("sendMessage", chat_id=gid, text=(
+                "Synthetic test enabled for one hour. Owner commands only. "
+                "Try /status" + self.suffix + " or /update" + self.suffix))
+            return True
+        if self.group != gid:
+            return False
+        if command == "/status" + self.suffix:
+            api.call("sendMessage", chat_id=gid, text="Test group online. Fictional week only.")
+            return True
+        if command == "/update" + self.suffix:
+            try:
+                report = generate()
+            except (OSError, HTTPException, ValueError, TypeError, KeyError):
+                return True
+            if (time.monotonic() < self.deadline and report.startswith("Weekend Update\n")
+                    and "Synthetic preview" in report and len(report.encode("utf-16-le")) <= 8000):
+                api.call("sendMessage", chat_id=gid, text=report,
+                         link_preview_options={"is_disabled": True})
+            return True
+        return False
+
+
+def handle(api, update, owner, code, sandbox=None):
+    if sandbox is not None and owner is not None and sandbox.route(api, update, owner):
+        return owner
     uid, text = private_command(update)
     if uid is None:
         return owner
@@ -140,7 +206,7 @@ def service():
     except (OSError, ValueError, TypeError, KeyError):
         print("Missing or unsafe beta configuration. Check --configure.", file=sys.stderr)
         raise SystemExit(78)
-    check_bot(api, expected)
+    sandbox = TestGroupSession(check_bot(api, expected))
     # Skip stale commands after downtime, including an interrupted /update.
     pending = api.call("getUpdates", offset=-1, timeout=0, allowed_updates=["message"])
     offset = pending[-1]["update_id"] + 1 if pending else 0
@@ -148,7 +214,7 @@ def service():
     while True:
         for update in api.call("getUpdates", offset=offset, timeout=25, allowed_updates=["message"]):
             offset = update["update_id"] + 1
-            handle(api, update, owner, None)
+            handle(api, update, owner, None, sandbox)
 
 
 def main(configure=False):
