@@ -332,3 +332,24 @@ class Column(unittest.TestCase):
             c.render(dict(draft, quote="invented"), {})
         with self.assertRaises(ValueError):
             c.render(dict(draft, headline="  "), {})
+
+    @patch("builtins.print")
+    @patch("column_preview.local_chat")
+    def test_prose(self, chat, output):
+        import column_preview as c
+        chat.return_value = "A quiet week for the ushers.", {}
+        c.preview("gpt-oss:20b", prose=True)
+        body = chat.call_args.args[0]
+        self.assertNotIn("format", body)
+        self.assertEqual(body["messages"][0]["content"], c.PROSE)
+        self.assertEqual(output.call_args.args[0], chat.return_value[0])
+
+    @patch("builtins.print")
+    @patch("column_preview.local_chat")
+    def test_echo(self, chat, output):
+        import column_preview as c
+        for text in ["That was one soup incident!", "Depends. Are we still banned from row F?"]:
+            chat.return_value = text, {}
+            with self.assertRaisesRegex(ValueError, "copied wording"):
+                c.preview("qwen3.5:4b", prose=True)
+            self.assertNotIn(text, str(output.call_args_list))
