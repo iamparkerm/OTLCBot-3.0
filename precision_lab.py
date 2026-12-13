@@ -32,11 +32,13 @@ def api(path, body=None):
         conn.close()
 
 
-def ask(model, messages, tools=False):
+def ask(model, messages, tools=False, schema=None):
     body = dict(model=model, messages=messages, stream=False, think=False,
                 options=dict(temperature=0, seed=42, num_ctx=8192, num_predict=256))
     if tools:
         body["tools"] = [TOOL]
+    if schema is not None:
+        body["format"] = schema
     return api("/api/chat", body)
 
 
@@ -82,6 +84,33 @@ def score_response(answer, used, total):
     if result == "format":
         return "invalid", "unscored"
     return ("fenced" if fenced else "strict"), result
+
+
+ANSWER_SCHEMA = {
+    "type": "object",
+    "properties": {"pct": {"type": "number"}, "remaining": {"type": "number"}},
+    "required": ["pct", "remaining"],
+    "additionalProperties": False,
+}
+
+
+def compare_formats():
+    """Same Q4 requests in both arms, except for the native format field."""
+    for label, schema in (("prompt", None), ("schema", ANSWER_SCHEMA)):
+        strict = correct = usable = 0
+        for used, total in READINGS:
+            data = ask(MODELS["q4"], arithmetic(used, total), schema=schema)
+            answer = data["message"].get("content", "")
+            if data.get("done") and data.get("done_reason") != "length":
+                form, result = score_response(answer, used, total)
+            else:
+                form, result = "incomplete", "unscored"
+            strict += form == "strict"
+            correct += result == "correct"
+            usable += form == "strict" and result == "correct"
+            print(label, used, "/", total, form, result, ascii(answer)[:180], flush=True)
+        n = len(READINGS)
+        print(f"{label}: strict {strict}/{n}, arithmetic {correct}/{n}, both {usable}/{n}", flush=True)
 
 
 def run(model):
@@ -133,11 +162,19 @@ def run(model):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("variants", nargs="*", default=list(MODELS))
+    parser.add_argument("--formats", action="store_true", help="Q4 only: compare prompt vs JSON schema")
     args = parser.parse_args()
+    if args.formats and args.variants != list(MODELS) and args.variants != ["q4"]:
+        parser.error("--formats uses Q4 only")
     if any(v not in MODELS for v in args.variants):
         parser.error("Choose q4, q8 or bf16")
     try:
         installed = {m["name"] for m in api("/api/tags")["models"]}
+        if args.formats:
+            if MODELS["q4"] not in installed:
+                raise RuntimeError("Q4 is not installed")
+            compare_formats()
+            raise SystemExit(0)
         for variant in args.variants:
             model = MODELS[variant]
             if model in installed:
