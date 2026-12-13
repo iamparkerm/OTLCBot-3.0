@@ -74,3 +74,24 @@ class AgentTests(unittest.TestCase):
         self.assertEqual(self.confirm.call_count, 2)
         self.ram.assert_called_once_with()
         self.models.assert_called_once_with()
+
+    def test_investigate_changes_only_goal(self):
+        self.api.side_effect = [reply("memory"), reply(), reply("memory"), reply()]
+        lab.run()
+        lab.run(investigate=True)
+        for i in (0, 1):
+            original = self.api.call_args_list[i].args[1]
+            revised = self.api.call_args_list[i + 2].args[1]
+            self.assertEqual(original["messages"][1]["content"], lab.GOAL)
+            messages = list(original["messages"])
+            messages[1] = {"role": "user", "content": lab.INVESTIGATE}
+            self.assertEqual(revised, dict(original, messages=messages))
+        self.ram.assert_not_called()
+        self.models.assert_not_called()
+
+    def test_investigation_cannot_bypass_approval(self):
+        self.api.side_effect = [reply("memory"), reply("models")]
+        self.confirm.side_effect = ["y", "n"]
+        lab.run(live=True, investigate=True)
+        self.assertEqual(self.confirm.call_count, 2)
+        self.models.assert_not_called()
