@@ -11,6 +11,7 @@ import sys
 import time
 from http.client import HTTPSConnection, HTTPException
 
+from server_health import snapshot
 from select_clips import checked_clip, format_broadcast, records, select, write_item
 
 MODEL = "qwen3.5:4b"
@@ -73,7 +74,7 @@ def handle(api, update, owner, code):
         return owner
     if owner is None:
         if code and text == "/pair " + code:
-            api.call("sendMessage", chat_id=uid, text="Paired for this session. Try /status or /update.")
+            api.call("sendMessage", chat_id=uid, text="Paired for this session. Try /status, /health or /update.")
             return uid
         return None
     if uid != owner:
@@ -81,6 +82,9 @@ def handle(api, update, owner, code):
     if text == "/status":
         api.call("sendMessage", chat_id=owner,
                  text="Weekend Update beta online. Synthetic week only. No chat logging.")
+    elif text == "/health":
+        api.call("sendMessage", chat_id=owner, text=snapshot(),
+                 link_preview_options={"is_disabled": True})
     elif text == "/update":
         api.call("sendMessage", chat_id=owner, text="Preparing a fictional Weekend Update on the EliteBook.")
         try:

@@ -648,3 +648,64 @@ class TelegramBeta(unittest.TestCase):
             t.service()
         self.assertEqual(err.exception.code, 78)
         call.assert_not_called()
+
+class ServerHealth(unittest.TestCase):
+    @patch("telegram_beta.Telegram.call")
+    @patch("telegram_beta.snapshot", return_value="test snapshot")
+    def test_owner_only(self, snapshot, send):
+        import telegram_beta as t
+        api = t.Telegram("123:test")
+        def message(user, chat, kind):
+            return {"message": {"from": {"id": user, "is_bot": False},
+                                "chat": {"type": kind, "id": chat}, "text": "/health"}}
+        for event in (message(7, 7, "private"), message(9, 8, "private"),
+                      message(9, 9, "group"), {"edited_message": {}}):
+            t.handle(api, event, 9, None)
+        t.handle(api, message(9, 9, "private"), None, None)
+        snapshot.assert_not_called()
+        send.assert_not_called()
+        t.handle(api, message(9, 9, "private"), 9, None)
+        snapshot.assert_called_once()
+        send.assert_called_once_with("sendMessage", chat_id=9, text="test snapshot",
+                                     link_preview_options={"is_disabled": True})
+
+    def test_sensor(self):
+        import tempfile
+        import server_health as h
+        with tempfile.TemporaryDirectory() as tmp:
+            root = h.Path(tmp)
+            folder = root / "hwmon3"
+            folder.mkdir()
+            self.assertEqual(h.temperature(root), "unavailable")
+            (folder / "name").write_text("coretemp")
+            (folder / "temp2_label").write_text("Core 0")
+            (folder / "temp2_input").write_text("46000")
+            self.assertIn("46", h.temperature(root))
+            (folder / "temp1_label").write_text("Package id 0")
+            (folder / "temp1_input").write_text("49000")
+            self.assertEqual(h.temperature(root), "49 °C (package)")
+
+    @patch("server_health.HTTPConnection")
+    def test_idle_and_loaded(self, client):
+        import server_health as h
+        conn = client.return_value
+        response = conn.getresponse.return_value
+        response.status = 200
+        response.read.return_value = b'{"models":[]}'
+        self.assertEqual(h.ollama(), "online, no models loaded")
+        client.assert_called_once_with("127.0.0.1", 11434, timeout=3)
+        conn.request.assert_called_once_with("GET", "/api/ps")
+        response.read.return_value = b'{"models":[{"name":"qwen3.5:4b"}]}'
+        self.assertIn("qwen3.5:4b", h.ollama())
+
+    @patch("server_health.ollama", side_effect=TimeoutError("private detail"))
+    @patch("server_health.temperature", side_effect=PermissionError())
+    @patch("server_health.shutil.disk_usage", return_value=(100*1024**3, 25*1024**3, 75*1024**3))
+    @patch("server_health.Path.read_text", side_effect=["90120.9 0", "MemTotal: 2097152 kB\nMemAvailable: 524288 kB"])
+    def test_partial_snapshot(self, read, disk, temp, ollama):
+        import server_health as h
+        result = h.snapshot()
+        for expected in ("1d 1h 2m", "1.5 of 2.0 GiB", "75.0 of 100.0 GiB free",
+                         "CPU: unavailable", "Ollama: unavailable"):
+            self.assertIn(expected, result)
+        self.assertNotIn("private detail", result)
