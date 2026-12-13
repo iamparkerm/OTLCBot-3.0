@@ -496,3 +496,31 @@ class ClipSelection(unittest.TestCase):
         import select_clips as c
         c.preview("qwen3.5:4b", spans=[c.parse_span("2-4")], broadcast=True)
         self.assertIn("No broadcast drafted", output.call_args.args[0])
+
+    @patch("builtins.print")
+    @patch("builtins.input", side_effect=AssertionError("Unexpected prompt"))
+    @patch("select_clips.local_chat")
+    def test_auto(self, chat, ask, output):
+        import select_clips as c
+        spans = [c.parse_span(s) for s in ("2-4", "56-59", "78-81")]
+        chat.side_effect = [(w.json.dumps({"clips": spans}), {})] + [
+            (f"Line {i}", {"seconds": 1}) for i in range(3)]
+        self.assertEqual(c.preview("qwen3.5:4b", auto=True), 0)
+        draft = output.call_args.args[0]
+        self.assertEqual(chat.call_count, 4)
+        for i in range(3):
+            self.assertIn(f"Anchor: Line {i}", draft)
+        ask.assert_not_called()
+
+    @patch("builtins.print")
+    @patch("builtins.input", side_effect=AssertionError("Unexpected prompt"))
+    @patch("select_clips.write_item", side_effect=[ValueError("copy"), "Final joke"])
+    def test_auto_partial(self, writer, ask, output):
+        import select_clips as c
+        spans = [c.parse_span(s) for s in ("2-4", "3-5", "78-81")]
+        self.assertEqual(c.preview("qwen3.5:4b", spans=spans, auto=True), 1)
+        draft = output.call_args.args[0]
+        self.assertIn("ONE soup incident", draft)
+        self.assertIn("Anchor: Final joke", draft)
+        self.assertNotIn("Exchange 3", draft)
+        ask.assert_not_called()

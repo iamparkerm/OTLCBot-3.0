@@ -99,7 +99,7 @@ def format_broadcast(data, items, model):
     return "\n".join(lines)
 
 
-def preview(model, write=False, spans=None, broadcast=False):
+def preview(model, write=False, spans=None, broadcast=False, auto=False):
     data = records()
     print("Weekend Update | synthetic clip review |", model, flush=True)
     if spans is None:
@@ -129,8 +129,8 @@ def preview(model, write=False, spans=None, broadcast=False):
                 continue
             if choice != "w":
                 continue
-        if write or broadcast:
-            if not broadcast and spans is None and input("Write a punchline? [y/N] ").strip().lower() != "y":
+        if write or broadcast or auto:
+            if write and spans is None and input("Write a punchline? [y/N] ").strip().lower() != "y":
                 continue
             line = None
             try:
@@ -138,14 +138,16 @@ def preview(model, write=False, spans=None, broadcast=False):
             except (HTTPException, OSError, ValueError, KeyError, TypeError) as exc:
                 print(f"[Punchline withheld: {exc}]")
                 failed = True
-            if broadcast:
+            if auto:
+                items.append((rows, line))
+            elif broadcast:
                 prompt = "[k] Keep joke | " if line else ""
                 choice = input(prompt + "[q] Quotes only | Enter skips: ").strip().lower()
                 if choice == "q":
                     items.append((rows, None))
                 elif choice == "k" and line:
                     items.append((rows, line))
-    if broadcast:
+    if broadcast or auto:
         print("\n--- PRIVATE PREVIEW ---")
         print(format_broadcast(data, items, model))
     return int(failed)
@@ -157,9 +159,10 @@ if __name__ == "__main__":
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--write", action="store_true", help="Write punchlines for chosen clips")
     modes.add_argument("--broadcast", action="store_true", help="Review and assemble a terminal-only draft")
+    modes.add_argument("--auto", action="store_true", help="Assemble a synthetic preview without prompts")
     parser.add_argument("--clips", nargs="+", type=parse_span, help="Use reviewed ranges instead of rerunning selection")
     args = parser.parse_args()
     try:
-        raise SystemExit(preview(args.model, args.write, args.clips, args.broadcast))
+        raise SystemExit(preview(args.model, args.write, args.clips, args.broadcast, args.auto))
     except (HTTPException, OSError, ValueError, KeyError, TypeError, EOFError) as exc:
         raise SystemExit(f"Selection unavailable: {exc}") from exc
