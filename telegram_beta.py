@@ -69,6 +69,17 @@ def generate():
     return format_broadcast(data, items, MODEL)
 
 
+ASK_PROMPT = """You are Norm, Owl Town's local AI. Answer the question first.
+Keep it under 80 words. For simple facts or arithmetic, give just the answer
+unless asked to explain. Skip introductions, confidence declarations and sign-offs.
+Be curious and gently skeptical. If the premise is wrong, say so plainly.
+When it fits, add one short, dry observation about the situation. Never force
+a joke or explain one. Leave humor out of sensitive or serious questions.
+You see only this question. You have no chat history, personal knowledge of
+members, live web access or tools. Admit uncertainty. Never invent quotes,
+motives, personal details or claims about group members."""
+
+
 def answer_question(question):
     if len(question) > 1500:
         return "Please keep the question under 1,500 characters."
@@ -77,9 +88,7 @@ def answer_question(question):
         "truncate": False, "shift": False,
         "options": {"temperature": 0.4, "num_ctx": 4096, "num_predict": 256},
         "messages": [
-            {"role": "system", "content": "Answer the current question in under 80 words. "
-             "You have no chat history, personal knowledge of members, tools or web access. "
-             "Say when uncertain. Do not invent statements about group members."},
+            {"role": "system", "content": ASK_PROMPT},
             {"role": "user", "content": question},
         ],
     })
@@ -115,11 +124,7 @@ class TestGroupSession:
             return True
         if uid is not None or not self.deadline:
             return False
-        guest = "guest_message" in update
-        msg = update.get("guest_message" if guest else "message") or {}
-        query_id = msg.get("guest_query_id")
-        if guest and (not isinstance(query_id, str) or not query_id):
-            return False
+        msg = update.get("message") or {}
         chat, sender = msg.get("chat") or {}, msg.get("from") or {}
         gid = chat.get("id")
         if (chat.get("type") not in ("group", "supergroup") or chat.get("username")
@@ -130,7 +135,7 @@ class TestGroupSession:
             return False
         raw = (msg.get("text") or "").strip()
         command = raw.lower()
-        if not guest and self.group is None and command == "/testhere" + self.suffix:
+        if self.group is None and command == "/testhere" + self.suffix:
             self.group = gid
             self.deadline = now + 3600
             api.call("sendMessage", chat_id=gid, text=(
@@ -140,26 +145,18 @@ class TestGroupSession:
         if self.group != gid:
             return False
         parts = raw.split(maxsplit=1)
-        if len(parts) == 2 and parts[0].lower() in (self.suffix, "/ask" + self.suffix):
+        if len(parts) == 2 and parts[0].lower() == "/ask" + self.suffix:
             try:
                 answer = answer_question(parts[1])
             except (OSError, HTTPException, ValueError, KeyError, TypeError):
                 answer = "No complete answer from the local model. Try a shorter question."
             if time.monotonic() >= self.deadline:
                 return True
-            content = {"message_text": answer, "link_preview_options": {"is_disabled": True}}
-            if guest:
-                api.call("answerGuestQuery", guest_query_id=query_id, result={
-                    "type": "article", "id": secrets.token_hex(8), "title": "Local answer",
-                    "input_message_content": content})
-            else:
-                api.call("sendMessage", chat_id=gid, text=answer,
-                         link_preview_options={"is_disabled": True})
+            api.call("sendMessage", chat_id=gid, text=answer,
+                     link_preview_options={"is_disabled": True})
             return True
-        if guest:
-            return False
         if command == "/status" + self.suffix:
-            api.call("sendMessage", chat_id=gid, text="Test group online. Fictional week only.")
+            api.call("sendMessage", chat_id=gid, text="Test group online. /update uses fictional data. /ask uses only your current question.")
             return True
         if command == "/update" + self.suffix:
             api.call("sendMessage", chat_id=gid, text="Preparing a synthetic Weekend Update…")
@@ -263,7 +260,7 @@ def service():
         raise SystemExit(78)
     sandbox = TestGroupSession(check_bot(api, expected))
     # Skip stale commands after downtime, including an interrupted /update.
-    types = ["message", "guest_message"]
+    types = ["message"]
     pending = api.call("getUpdates", offset=-1, timeout=0, allowed_updates=types)
     offset = pending[-1]["update_id"] + 1 if pending else 0
     print("Private beta ready. Synthetic inputs only.", file=sys.stderr)
