@@ -307,3 +307,28 @@ class WeeklyDraft(unittest.TestCase):
         text = p.render(self.draft, {}, partial=True)
         self.assertNotIn("Bad claim", text)
         self.assertIn("invalid source IDs", text)
+
+class Column(unittest.TestCase):
+    @patch("builtins.print")
+    @patch("column_preview.local_chat")
+    def test_handpicked_excerpts(self, chat, output):
+        import column_preview as c
+        chat.return_value = w.json.dumps(dict.fromkeys(c.FIELDS, "Editorial.")), {}
+        c.preview("qwen3.5:4b")
+        clips = w.json.loads(chat.call_args.args[0]["messages"][1]["content"])
+        data = c.records()
+        self.assertEqual([r["id"] for rows in clips.values() for r in rows],
+                         [2, 3, 4, 16, 17, 23, 24, 55, 56, 84])
+        text = output.call_args.args[0]
+        for rows in clips.values():
+            for row in rows:
+                self.assertEqual(row, data[row["id"]])
+                self.assertIn(f"{row['speaker']}: {row['message']}", text)
+
+    def test_no_model_quote_field(self):
+        import column_preview as c
+        draft = dict.fromkeys(c.FIELDS, "Editorial.")
+        with self.assertRaises(ValueError):
+            c.render(dict(draft, quote="invented"), {})
+        with self.assertRaises(ValueError):
+            c.render(dict(draft, headline="  "), {})
