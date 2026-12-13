@@ -524,3 +524,62 @@ class ClipSelection(unittest.TestCase):
         self.assertIn("Anchor: Final joke", draft)
         self.assertNotIn("Exchange 3", draft)
         ask.assert_not_called()
+
+class TelegramBeta(unittest.TestCase):
+    def message(self, uid, text):
+        return {"message": {"chat": {"id": uid, "type": "private"},
+                            "from": {"id": uid, "is_bot": False}, "text": text}}
+
+    @patch("telegram_beta.Telegram.call")
+    def test_pairing(self, call):
+        import telegram_beta as t
+        api = t.Telegram("123:test")
+        for text in ("/pair wrong", "/status", "/update"):
+            self.assertIsNone(t.handle(api, self.message(8, text), None, "abc"))
+        call.assert_not_called()
+        self.assertEqual(t.handle(api, self.message(9, "/pair abc"), None, "abc"), 9)
+        self.assertEqual(t.handle(api, self.message(8, "/pair abc"), 9, "abc"), 9)
+        call.assert_called_once()
+
+    @patch("telegram_beta.generate")
+    @patch("telegram_beta.Telegram.call")
+    def test_deny_unauthorized(self, call, generate):
+        import telegram_beta as t
+        api = t.Telegram("123:test")
+        for changes in ({"chat": {"type": "group", "id": 9}},
+                        {"chat": {"type": "private", "id": 8}},
+                        {"from": {"is_bot": True, "id": 9}}, {"from": {}},
+                        {"sender_chat": {}}, {"forward_origin": {}}, {"via_bot": {}}):
+            update = self.message(9, "/update")
+            update["message"].update(changes)
+            t.handle(api, update, 9, None)
+        t.handle(api, self.message(8, "/update"), 9, None)
+        t.handle(api, self.message(9, "/update extra"), 9, None)
+        call.assert_not_called()
+        generate.assert_not_called()
+
+    @patch("telegram_beta.write_item", return_value="A joke.")
+    @patch("telegram_beta.select", return_value=[{"start": 2, "end": 4}])
+    @patch("telegram_beta.Telegram.call")
+    def test_status_and_synthetic_update(self, call, select, write):
+        import telegram_beta as t
+        api = t.Telegram("123:test")
+        t.handle(api, self.message(9, "/status"), 9, None)
+        select.assert_not_called()
+        t.handle(api, self.message(9, "/update"), 9, None)
+        self.assertEqual(call.call_count, 3)
+        self.assertTrue(all(c.kwargs["chat_id"] == 9 for c in call.call_args_list))
+        report = call.call_args.kwargs["text"]
+        self.assertIn("Synthetic preview", report)
+        self.assertIn("A joke.", report)
+        self.assertIn("ONE soup incident", report)
+
+    @patch("telegram_beta.sys.stdin.isatty", return_value=True)
+    @patch("builtins.input", return_value="newbot")
+    @patch("telegram_beta.getpass.getpass", return_value="123:test")
+    @patch("telegram_beta.Telegram.call", return_value={"username": "differentbot"})
+    def test_wrong_bot_never_polls(self, call, password, username, tty):
+        import telegram_beta as t
+        with self.assertRaises(SystemExit):
+            t.main()
+        call.assert_called_once_with("getMe")
