@@ -449,3 +449,28 @@ class ClipSelection(unittest.TestCase):
         self.assertIn("overlapping clips", str(output.call_args_list))
         self.assertIn("#81 Cal: A man of leisure.", str(output.call_args_list))
         self.assertEqual(len(w.json.loads(chat.call_args.args[0]["messages"][1]["content"])), 100)
+
+    @patch("builtins.print")
+    @patch("select_clips.local_chat")
+    def test_reviewed_ranges(self, chat, output):
+        import select_clips as c
+        chat.return_value = "A punchline.", {"seconds": 1}
+        spans = [c.parse_span(s) for s in ("2-4", "78-81")]
+        self.assertEqual(c.preview("qwen3.5:4b", True, spans), 0)
+        self.assertEqual(chat.call_count, 2)
+        first, last = [call.args[0]["messages"][-1]["content"] for call in chat.call_args_list]
+        self.assertIn("Cal: That was ONE soup incident.", first)
+        self.assertNotIn("dog", first)
+        self.assertIn("Fay: Asleep in the laundry room.", last)
+        self.assertNotIn("soup", last)
+
+    @patch("builtins.print")
+    @patch("builtins.input", side_effect=["", "n", "y"])
+    @patch("select_clips.local_chat")
+    def test_skip_by_default(self, chat, ask, output):
+        import select_clips as c
+        clips = [c.parse_span(s) for s in ("2-4", "56-59", "78-81")]
+        chat.side_effect = [(w.json.dumps(dict(clips=clips)), {}), ("A punchline.", {"seconds": 1})]
+        self.assertEqual(c.preview("qwen3.5:4b", True), 0)
+        self.assertEqual(chat.call_count, 2)
+        self.assertIn("missing dog", chat.call_args.args[0]["messages"][-1]["content"])
