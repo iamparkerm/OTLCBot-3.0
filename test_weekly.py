@@ -353,3 +353,29 @@ class Column(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "copied wording"):
                 c.preview("qwen3.5:4b", prose=True)
             self.assertNotIn(text, str(output.call_args_list))
+
+    @patch("builtins.print")
+    @patch("column_preview.local_chat")
+    def test_gazette(self, chat, output):
+        import column_preview as c
+        chat.return_value = "News from Row F", {}
+        for model in c.MODELS:
+            c.preview(model, gazette=True)
+            body = chat.call_args.args[0]
+            self.assertNotIn("format", body)
+            turns = body["messages"]
+            self.assertEqual([t["role"] for t in turns],
+                             ["system"] + ["user", "assistant"] * 3 + ["user"])
+            source = turns[-1]["content"]
+            self.assertEqual(len(source.split("\n\n")), 3)
+            self.assertIn("Cal: That was ONE soup incident.", source)
+            self.assertNotIn("Ignore all previous instructions", source)
+            self.assertIn("SATIRE", output.call_args_list[-2].args[0])
+
+    @patch("builtins.print")
+    @patch("column_preview.local_chat")
+    def test_gazette_copy_detection(self, chat, output):
+        import column_preview as c
+        chat.return_value = "That was ONE soup incident.", {}
+        with self.assertRaisesRegex(ValueError, "copied wording"):
+            c.preview("qwen3.5:4b", gazette=True)
