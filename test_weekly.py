@@ -709,3 +709,47 @@ class ServerHealth(unittest.TestCase):
                          "CPU: unavailable", "Ollama: unavailable"):
             self.assertIn(expected, result)
         self.assertNotIn("private detail", result)
+
+class WeeklyDelivery(unittest.TestCase):
+    @patch("send_weekly.generate")
+    @patch("send_weekly.load_owner")
+    def test_send_once_without_polling(self, load, generate):
+        from unittest.mock import Mock
+        import send_weekly as s
+        api = Mock()
+        load.return_value = api, "testbot", 123
+        api.call.side_effect = [{"username": "testbot"}, {"url": ""}, {}]
+        generate.return_value = "Weekend Update\nMay 2-8 | Synthetic preview\nTest"
+        s.deliver()
+        self.assertEqual([c.args[0] for c in api.call.call_args_list],
+                         ["getMe", "getWebhookInfo", "sendMessage"])
+        self.assertEqual(api.call.call_args.kwargs["chat_id"], 123)
+        self.assertEqual(api.call.call_args.kwargs["text"], generate.return_value)
+
+    @patch("send_weekly.generate")
+    @patch("send_weekly.load_owner")
+    def test_wrong_identity_stops(self, load, generate):
+        from unittest.mock import Mock
+        import send_weekly as s
+        api = Mock()
+        api.call.return_value = {"username": "wrongbot"}
+        load.return_value = api, "testbot", 123
+        with self.assertRaises(SystemExit):
+            s.deliver()
+        generate.assert_not_called()
+        api.call.assert_called_once_with("getMe")
+
+    @patch("send_weekly.check_bot")
+    @patch("send_weekly.generate")
+    @patch("send_weekly.load_owner")
+    def test_reject_invalid_broadcast(self, load, generate, check):
+        from unittest.mock import Mock
+        import send_weekly as s
+        api = Mock()
+        load.return_value = api, "testbot", 123
+        for report in ("No clips selected.", "Weekend Update\nUnmarked",
+                       "Weekend Update\nSynthetic preview" + "x"*4001):
+            generate.return_value = report
+            with self.assertRaises(ValueError):
+                s.deliver()
+        api.call.assert_not_called()

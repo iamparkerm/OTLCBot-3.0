@@ -17,3 +17,6 @@
 !telegram_beta.py
 !otlc-beta.service
 !server_health.py
+!send_weekly.py
+!otlc-weekly.timer
+!otlc-weekly.service

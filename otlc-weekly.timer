@@ -1,0 +1,11 @@
+[Unit]
+Description=Schedule private Weekend Update every Sunday at 6 PM Eastern
+
+[Timer]
+OnCalendar=Sun *-*-* 18:00:00 America/New_York
+AccuracySec=1s
+Persistent=true
+Unit=otlc-weekly.service
+
+[Install]
+WantedBy=timers.target
