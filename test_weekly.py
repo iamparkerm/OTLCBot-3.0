@@ -379,3 +379,16 @@ class Column(unittest.TestCase):
         chat.return_value = "That was ONE soup incident.", {}
         with self.assertRaisesRegex(ValueError, "copied wording"):
             c.preview("qwen3.5:4b", gazette=True)
+
+    @patch("builtins.print")
+    @patch("column_preview.local_chat")
+    def test_weekend_update(self, chat, output):
+        import column_preview as c
+        chat.return_value = "Good evening.", {}
+        c.preview("gpt-oss:20b", weekend=True)
+        body = chat.call_args.args[0]
+        self.assertNotIn("format", body)
+        system, source = body["messages"]
+        self.assertIn("Norm Macdonald", system["content"])
+        self.assertEqual(len(source["content"].split("\n\n")), 3)
+        self.assertEqual(output.call_args_list[-2].args[0], "Weekend Update")
