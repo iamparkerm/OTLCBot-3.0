@@ -280,3 +280,29 @@ class DisplayTests(unittest.TestCase):
             self.assertEqual(b"".join(pieces), clip(name))
             self.send("/clock")
             self.assertTrue(read("/v4").startswith(b"050 C "))
+
+    @patch.object(bot, "local_chat")
+    def test_indirect_owner_controls(self, chat):
+        self.send("/night off")
+        self.send("/brightness 90")
+        self.send("/norm It's getting dark in here. Dim the board considerably.")
+        self.assertEqual(self.board.prefs["brightness"], "30")
+        with patch("norm_display.monotonic", return_value=100):
+            self.send("/norm Owen wants to see something from outer space for a minute.")
+            self.assertEqual(self.panel(12), b"030 A rocket")
+            self.assertEqual(self.board.deadline, 160)
+            self.send("/norm Put things back to the way they were so I can see the time.")
+            self.assertIn(b" C ", self.panel(12))
+        self.send("/norm Restore automatic brightness")
+        self.assertEqual(self.board.prefs["brightness"], "auto")
+        chat.assert_not_called()
+
+    @patch.object(bot, "local_chat")
+    def test_creative_request_and_metadata(self, chat):
+        chat.return_value = ('{"action":"display","value":"Rocket ready!","seconds":60}', {})
+        self.send("/norm Write a joke about going to outer space for a minute.")
+        chat.assert_called_once()
+        self.assertEqual(self.board.frame(), b"M Rocket ready!")
+        chat.return_value = ('{"action":"display","value":"Rocket art, message: Hi, brightness: auto, duration: 60","seconds":60}', {})
+        self.send("/norm Something fun please")
+        self.assertEqual(self.board.frame(), b"M Rocket ready!")
