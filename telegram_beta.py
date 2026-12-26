@@ -251,7 +251,7 @@ def handle(api, update, owner, code, sandbox=None, group=None):
         return None
     if uid != owner:
         return owner
-    if text.split(maxsplit=1)[:1] == ["/display"]:
+    if text.strip() == "/clock" or text.split(maxsplit=1)[:1] == ["/display"]:
         reply = (display_server.publish(text.lstrip()) if display_server is not None
                  else "Display service is offline.")
         api.call("sendMessage", chat_id=owner, text=reply)
