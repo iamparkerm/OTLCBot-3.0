@@ -171,7 +171,13 @@ class Features:
         if name[1:] in DEFAULT:
             return self.configure(name[1:], arg.lower())
         if name == "/board":
-            return ("New York time | " + str(self.prefs) +
+            recent = self.last_v3
+            info = "No /v3 replies since restart."
+            if recent:
+                at, kind, size = recent
+                mode = {b"C":"clock", b"M":"text", b"P":"art", b"X":"off"}.get(kind, "?")
+                info = f"Last /v3 sent: {mode}, {size} bytes, {int(monotonic()-at)}s ago."
+            return (info + "\nNew York time | " + str(self.prefs) +
                     "\n/brightness auto or 1-100\n/night 22:00 06:30 or off"
                     "\n/weather 07:00 or off (Open-Meteo, NYC)"
                     "\n/school 08:00 or off (weekday departure)"
