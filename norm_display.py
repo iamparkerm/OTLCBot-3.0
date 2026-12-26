@@ -15,6 +15,9 @@ def clock_text():
 
 
 class Banner(BaseHTTPRequestHandler):
+    # Flush headers and payload together at the end of each request.
+    wbufsize = 4096
+
     def log_message(self, *args):
         pass
 
