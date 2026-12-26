@@ -38,11 +38,15 @@ class Banner(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store")
         self.end_headers()
         self.wfile.write(data)
+        if self.path == "/v3":
+            self.wfile.flush()
+            self.server.last_v3 = (monotonic(), data[4:5], len(data))
 
 
 class Display(Features, HTTPServer):
 
     def __init__(self, host, port=8765, path=None):
+        self.last_v3 = None
         self.lock = RLock()
         self.init_features(path)
         self.message = None
