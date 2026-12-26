@@ -1,6 +1,7 @@
 """Read-only MatrixPortal endpoint. Only the latest banner lives in memory."""
 from http.server import BaseHTTPRequestHandler, HTTPServer
-from threading import Thread, Lock
+from threading import Thread, RLock
+from panel_features import Features
 from datetime import datetime
 from zoneinfo import ZoneInfo
 from time import monotonic
@@ -17,10 +18,10 @@ class Banner(BaseHTTPRequestHandler):
         pass
 
     def do_GET(self):
-        if self.path not in ("/message.txt", "/panel"):
+        if self.path not in ("/message.txt", "/panel", "/v2"):
             self.send_error(404)
             return
-        data = self.server.frame()
+        data = self.server.panel() if self.path == "/v2" else self.server.frame()
         if self.path == "/message.txt":
             data = data[2:]
         self.send_response(200)
@@ -31,10 +32,11 @@ class Banner(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
 
-class Display(HTTPServer):
+class Display(Features, HTTPServer):
 
-    def __init__(self, host, port=8765):
-        self.lock = Lock()
+    def __init__(self, host, port=8765, path=None):
+        self.lock = RLock()
+        self.init_features(path)
         self.message = None
         self.deadline = None
         super().__init__((host, port), Banner)
@@ -47,10 +49,16 @@ class Display(HTTPServer):
     def start(self):
         Thread(target=self.serve_forever, daemon=True).start()
 
+    def set_duration(self, seconds):
+        self.deadline = monotonic() + seconds if seconds else None
+
+    def expire(self):
+        if self.deadline is not None and monotonic() >= self.deadline:
+            self.art = self.message = self.deadline = None
+
     def frame(self):
         with self.lock:
-            if self.deadline is not None and monotonic() >= self.deadline:
-                self.message = self.deadline = None
+            self.expire()
             if self.message is not None:
                 return b"M " + self.message
         return b"C " + clock_text()
@@ -58,7 +66,7 @@ class Display(HTTPServer):
     def publish(self, command):
         if command.strip() == "/clock":
             with self.lock:
-                self.message = self.deadline = None
+                self.art = self.message = self.deadline = None
             return "New York clock selected."
         message = command[len("/display"):].strip()
         seconds = None
@@ -74,8 +82,9 @@ class Display(HTTPServer):
         if not (1 <= len(message) <= 128 and message.isascii() and message.isprintable()):
             return "Use /display followed by 1-128 plain ASCII characters on one line."
         with self.lock:
+            self.art = None
             self.message = message.encode("ascii")
-            self.deadline = monotonic() + seconds if seconds else None
+            self.set_duration(seconds)
         if seconds:
             return f"Message set for {token}, then back to the clock."
         return "Message ready for the board's next poll."
