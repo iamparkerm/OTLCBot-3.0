@@ -11,6 +11,7 @@ import sys
 import time
 from http.client import HTTPSConnection, HTTPException
 
+from panel_features import ACTIONS
 from server_health import snapshot
 from weekly_local import local_chat
 from select_clips import checked_clip, format_broadcast, records, select, write_item
@@ -251,8 +252,8 @@ def handle(api, update, owner, code, sandbox=None, group=None):
         return None
     if uid != owner:
         return owner
-    if text.strip() == "/clock" or text.split(maxsplit=1)[:1] == ["/display"]:
-        reply = (display_server.publish(text.lstrip()) if display_server is not None
+    if text.strip() and text.split(maxsplit=1)[0] in ACTIONS:
+        reply = (display_server.control(text.strip(), local_chat, MODEL) if display_server is not None
                  else "Display service is offline.")
         api.call("sendMessage", chat_id=owner, text=reply)
     elif text == "/status":
@@ -373,7 +374,7 @@ def service():
     if host:
         from norm_display import Display
         try:
-            display_server = Display(host)
+            display_server = Display(host, path=CONFIG.with_name("panel.json"))
             display_server.start()
         except OSError:
             display_server = None
