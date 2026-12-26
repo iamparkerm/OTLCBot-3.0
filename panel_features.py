@@ -9,7 +9,7 @@ from threading import Thread
 from time import monotonic
 from urllib.request import urlopen
 
-ART = ("owl", "rocket", "ocean")
+ART = ("owl", "rocket", "ocean", "skyline")
 DEFAULT = dict(brightness="auto", night="22:00 06:30", school="off", weather="off")
 ACTIONS = ("/brightness", "/night", "/school", "/weather", "/art",
            "/clock", "/display", "/board", "/norm", "/off", "/on")
@@ -175,7 +175,7 @@ class Features:
                     "\n/brightness auto or 1-100\n/night 22:00 06:30 or off"
                     "\n/weather 07:00 or off (Open-Meteo, NYC)"
                     "\n/school 08:00 or off (weekday departure)"
-                    "\n/art owl 1m | ocean | rocket\n/display 5m Hello"
+                    "\n/art owl 1m | ocean | rocket | skyline\n/display 5m Hello"
                     "\n/norm Show a rocket for one minute\n/clock /off /on")
         if name in ("/off", "/on", "/clock") and not arg:
             with self.lock:
@@ -191,7 +191,7 @@ class Features:
                 self.skip_until = monotonic() + 60
                 return self.publish("/clock")
         if name == "/art":
-            match = re.fullmatch(r"(owl|rocket|ocean)(?: ([0-9]{1,5})([smh]))?", arg.lower())
+            match = re.fullmatch(r"(owl|rocket|ocean|skyline)(?: ([0-9]{1,5})([smh]))?", arg.lower())
             if match:
                 art, count, unit = match.groups()
                 duration = int(count or 60) * {"s":1, "m":60, "h":3600}[unit or "s"]
@@ -214,7 +214,7 @@ def plan(prompt, chat, model):
         "required": ["action", "value", "seconds"], "additionalProperties": False}
     system = ("Control a family LED sign. Return action, value and seconds as JSON. "
               "display: write a short family-friendly message, dry humor if requested, "
-              "one printable ASCII line under 100 characters. art: owl, rocket or ocean. "
+              "one printable ASCII line under 100 characters. art: owl, rocket, skyline or ocean. "
               "clock: empty value. brightness: 1 to 100 or auto. "
               "Default duration 120 seconds. Convert minutes to seconds.")
     raw, _ = chat({"model": model, "think": False, "stream": False, "keep_alive": 0,
