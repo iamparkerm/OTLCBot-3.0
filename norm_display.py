@@ -1,6 +1,15 @@
 """Read-only MatrixPortal endpoint. Only the latest banner lives in memory."""
 from http.server import BaseHTTPRequestHandler, HTTPServer
-from threading import Thread
+from threading import Thread, Lock
+from datetime import datetime
+from zoneinfo import ZoneInfo
+from time import monotonic
+import re
+
+
+def clock_text():
+    now = datetime.now(ZoneInfo("America/New_York"))
+    return now.strftime("%I:%M %p").lstrip("0").encode("ascii")
 
 
 class Banner(BaseHTTPRequestHandler):
@@ -8,10 +17,12 @@ class Banner(BaseHTTPRequestHandler):
         pass
 
     def do_GET(self):
-        if self.path != "/message.txt":
+        if self.path not in ("/message.txt", "/panel"):
             self.send_error(404)
             return
-        data = self.server.banner
+        data = self.server.frame()
+        if self.path == "/message.txt":
+            data = data[2:]
         self.send_response(200)
         self.send_header("Content-Type", "text/plain")
         self.send_header("Content-Length", str(len(data)))
@@ -21,9 +32,11 @@ class Banner(BaseHTTPRequestHandler):
 
 
 class Display(HTTPServer):
-    banner = b"NORM IS ONLINE."
 
     def __init__(self, host, port=8765):
+        self.lock = Lock()
+        self.message = None
+        self.deadline = None
         super().__init__((host, port), Banner)
 
     def get_request(self):
@@ -34,9 +47,35 @@ class Display(HTTPServer):
     def start(self):
         Thread(target=self.serve_forever, daemon=True).start()
 
+    def frame(self):
+        with self.lock:
+            if self.deadline is not None and monotonic() >= self.deadline:
+                self.message = self.deadline = None
+            if self.message is not None:
+                return b"M " + self.message
+        return b"C " + clock_text()
+
     def publish(self, command):
+        if command.strip() == "/clock":
+            with self.lock:
+                self.message = self.deadline = None
+            return "New York clock selected."
         message = command[len("/display"):].strip()
+        seconds = None
+        parts = message.split(maxsplit=1)
+        if parts and re.fullmatch(r"[+-]?[0-9]+[smh]", parts[0], re.I):
+            token = parts[0].lower()
+            if len(token) > 6 or not token[0].isdigit():
+                return "Use 10s to 24h, for example /display 5m Dinner!"
+            seconds = int(token[:-1]) * {"s": 1, "m": 60, "h": 3600}[token[-1]]
+            if not 10 <= seconds <= 86400:
+                return "Use 10s to 24h, for example /display 5m Dinner!"
+            message = parts[1] if len(parts) == 2 else ""
         if not (1 <= len(message) <= 128 and message.isascii() and message.isprintable()):
             return "Use /display followed by 1-128 plain ASCII characters on one line."
-        self.banner = message.encode("ascii")
+        with self.lock:
+            self.message = message.encode("ascii")
+            self.deadline = monotonic() + seconds if seconds else None
+        if seconds:
+            return f"Message set for {token}, then back to the clock."
         return "Message ready for the board's next poll."
