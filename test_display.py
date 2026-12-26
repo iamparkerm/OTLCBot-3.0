@@ -191,7 +191,7 @@ class DisplayTests(unittest.TestCase):
                 self.assertEqual(data, b"050 A skyline")
             else:
                 self.assertTrue(data.startswith(b"050 P "))
-                self.assertTrue(34 < len(data) <= 12000)
+                self.assertTrue(34 < len(data) <= 1152)
 
     def test_packet_roundtrip(self):
         from remote_graphics import packet, render
@@ -214,3 +214,13 @@ class DisplayTests(unittest.TestCase):
                 self.assertEqual(rows, render(name, n).rows)
                 n += 1
             self.assertTrue(1 <= n <= 24)
+
+    def test_small_animation_batches(self):
+        from remote_graphics import packet
+        from panel_features import ART
+        for name in ART:
+            for tick in (0, 7, 21, 44, 61, 83, 119, 221):
+                with patch("remote_graphics.monotonic", return_value=tick / 10):
+                    data = packet(b"100 A " + name.encode())
+                self.assertTrue(34 < len(data) <= 1152)
+                self.assertEqual(data[-1], 0)
