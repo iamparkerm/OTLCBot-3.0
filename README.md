@@ -28,3 +28,11 @@ Private paired owner commands:
 - /weather 07:00 enables a daily three-minute report for northern Manhattan. Forecast from [Open-Meteo](https://open-meteo.com/), CC BY 4.0, rounded and formatted for this sign. The EliteBook contacts the API up to two minutes early with fixed approximate coordinates only. No Telegram content goes to the weather provider. Failed fetches fall back to normal content.
 - /school 08:00 sets weekday departure, with reminders during the first 20 seconds of each of the preceding 20 minutes. No school calendar or holiday filtering. Weather takes precedence. /school off and /weather off are defaults. Active manual banners and art take priority over both.
 - Only preferences persist in panel.json beside the owner config. Commands require private owner access. Anyone with LAN reachability can still read display text. No new port or token required.
+
+### Remote graphics client
+
+Install the server before copying matrixportal/code.py to the M4. The client polls GET /v3 over the same LAN port. Existing /v2 and /panel clients remain supported. BOOT is followed by Wi-Fi connection, then clock, message, dark mode or artwork. NO WIFI, NO SERVER and BAD FRAME distinguish failures outside quiet hours. Use /on then /art skyline 1m in private Telegram to test.
+
+The M4 retains local digits, text scrolling, color scaling and playback. The EliteBook renders animations in remote_graphics.py. To add a scene, implement render(name,t) using the bounded palette and add the name to panel_features.py command and model choices. Restart the service after server changes. No M4 file changes are required for new scenes within this format. Never send executable code to the board.
+
+Wire format: unchanged /v2 ASCII clock, text and off states. Animations use three ASCII level digits followed by space, P, space and 9 RGB triples. Up to 24 frames follow, nominally 100 ms each. Each horizontal nonblack run uses three bytes (ink index in high nibble and offset high bits in low nibble, offset low byte, width). A zero byte at a run boundary ends the frame. Total response limit 12000 bytes. LAN latency may pause playback between batches.
