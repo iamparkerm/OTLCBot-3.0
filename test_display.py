@@ -89,3 +89,87 @@ class DisplayTests(unittest.TestCase):
             with patch("norm_display.datetime") as dt:
                 dt.now.side_effect = utc.astimezone
                 self.assertEqual(clock_text(), expected)
+
+    def panel(self, hour, minute=0, day=28, second=0):
+        from datetime import datetime
+        return self.board.panel(datetime(2026, 12, day, hour, minute, second))
+
+    def test_lighting(self):
+        self.assertEqual(self.panel(22), b"000 X off")
+        self.assertEqual(self.panel(6, 29), b"000 X off")
+        self.assertTrue(self.panel(6, 30).startswith(b"040 C "))
+        self.assertTrue(self.panel(12).startswith(b"100 C "))
+        self.send("/brightness 35")
+        self.send("/brightness 101")
+        self.assertTrue(self.panel(12).startswith(b"035 C "))
+        self.send("/night off")
+        self.assertTrue(self.panel(23).startswith(b"035 C "))
+        self.send("/off")
+        self.assertEqual(self.panel(12), b"000 X off")
+        self.send("/on")
+        self.assertTrue(self.panel(12).startswith(b"035 C "))
+
+    def test_school(self):
+        self.send("/school 08:00")
+        self.assertIn(b"Leave in 5 min", self.panel(7, 55))
+        self.assertIn(b" C ", self.panel(7, 55, second=30))
+        self.assertIn(b" C ", self.panel(7, 55, day=27))
+        self.send("/display Hello")
+        self.assertEqual(self.panel(7, 55), b"040 M Hello")
+
+    def test_weather(self):
+        from datetime import date
+        self.send("/weather 07:00")
+        self.board.weather_cache = date(2026, 12, 28), "Forecast"
+        self.assertEqual(self.panel(7), b"040 M Forecast")
+        self.assertIn(b" C ", self.panel(7, 3))
+
+    @patch("norm_display.monotonic")
+    def test_animation(self, tick):
+        tick.return_value = 0
+        self.send("/art owl 1m")
+        self.assertEqual(self.panel(12), b"100 A owl")
+        tick.return_value = 60
+        self.assertIn(b" C ", self.panel(12))
+        self.send("/art rocket")
+        self.send("/display Text")
+        self.assertEqual(self.panel(12), b"100 M Text")
+
+    @patch.object(bot, "local_chat")
+    def test_ai_scope(self, chat):
+        self.send("/norm hi", uid=12)
+        self.send("/norm hi", kind="group")
+        self.send("/norm hi", forward_origin={"type":"user"})
+        chat.assert_not_called()
+        chat.return_value = ('{"action":"art","value":"ocean","seconds":30}', {})
+        self.send("/norm Show a whale")
+        self.assertEqual(self.panel(12), b"100 A ocean")
+        chat.return_value = ('{"action":"night","value":"off","seconds":30}', {})
+        self.send("/norm invalid")
+        self.assertEqual(self.panel(23), b"000 X off")
+        chat.return_value = ('{"action":"display","value":"Dinner!","seconds":60}', {})
+        self.send("/norm call everyone")
+        self.assertEqual(self.panel(12), b"100 M Dinner!")
+
+    def test_settings(self):
+        from tempfile import TemporaryDirectory
+        from pathlib import Path
+        with TemporaryDirectory() as folder:
+            path = Path(folder) / "panel.json"
+            self.board.path = path
+            self.send("/display Secret")
+            self.send("/school 07:55")
+            self.assertNotIn("Secret", path.read_text())
+            with Display("127.0.0.1", 0, path) as other:
+                self.assertEqual(other.prefs["school"], "07:55")
+
+    def test_v2(self):
+        self.board.start()
+        self.addCleanup(self.board.shutdown)
+        self.send("/night off")
+        self.send("/brightness 50")
+        self.send("/art rocket 2m")
+        conn = HTTPConnection(*self.board.server_address, timeout=3)
+        self.addCleanup(conn.close)
+        conn.request("GET", "/v2")
+        self.assertEqual(conn.getresponse().read(), b"050 A rocket")
