@@ -255,3 +255,28 @@ class DisplayTests(unittest.TestCase):
                                  [3,7,7,9,9,9,7,7,3])
                 if name == "skyline":
                     self.assertLessEqual(33 + 4*len(frame.encode()), MAX_BATCH)
+
+    def test_cached_animation_and_clock(self):
+        from remote_graphics import clip
+        from contextlib import closing
+        self.send("/night off")
+        self.send("/brightness 50")
+        self.board.start()
+        self.addCleanup(self.board.shutdown)
+
+        def read(path):
+            with closing(HTTPConnection(*self.board.server_address, timeout=3)) as conn:
+                conn.request("GET", path)
+                reply = conn.getresponse()
+                self.assertEqual(reply.status, 200)
+                return reply.read()
+
+        for name in ("owl", "skyline", "ocean", "rocket"):
+            self.send("/art " + name + " 1m")
+            mode, action, scene, version, length = read("/v4").split()
+            self.assertEqual((mode, action, scene), (b"050", b"A", name.encode()))
+            pieces = [read(f"/clip/{name}/{n}") for n in range((int(length)+1023)//1024)]
+            self.assertTrue(all(0 < len(p) <= 1024 for p in pieces))
+            self.assertEqual(b"".join(pieces), clip(name))
+            self.send("/clock")
+            self.assertTrue(read("/v4").startswith(b"050 C "))
