@@ -1,0 +1,173 @@
+"""Render original 64x32 scenes into bounded, data-only horizontal spans."""
+from time import monotonic
+
+colors = (0, 0x132056, 0x3460B0, 0x10BBC2, 0xFFC146, 0xFF5638,
+          0xDCEEFF, 0x9959D1, 0x673724)
+
+class Surface:
+    def __init__(self):
+        self.rows = [bytearray(64) for _ in range(32)]
+
+    def __setitem__(self, xy, ink):
+        x, y = xy
+        self.rows[y][x] = ink
+
+    def encode(self):
+        # Each nonblack span is [ink*16 + high offset, low offset, width].
+        out = bytearray()
+        for y, row in enumerate(self.rows):
+            x = 0
+            while x < 64:
+                ink = row[x]
+                end = x + 1
+                while end < 64 and row[end] == ink:
+                    end += 1
+                if ink:
+                    out.extend((16*ink + (y>>2), (y%4)*64 + x, end-x))
+                x = end
+        out.append(0)
+        return out
+
+
+owl = (
+ "7...........7",
+ "77.........77",
+ "7777777777777",
+ "7766677766677",
+ "7666667666667",
+ "7660664660667",
+ "7666664666667",
+ "7766674766677",
+ "2777777777772",
+ "2727766677272",
+ "2727667667272",
+ "2727776777272",
+ ".22776667722.",
+ "..777777777..",
+ "...44...44...")
+rocket = (
+ "......5......",
+ ".....555.....",
+ "....55555....",
+ "....66666....",
+ "...6666666...",
+ "...6622266...",
+ "...6233326...",
+ "...6236326...",
+ "...6622266...",
+ "..566666665..",
+ ".55666666655.",
+ ".55222222255.",
+ "55..88888..55")
+whale = (
+ ".....333333........",
+ "...3333333333......",
+ "..333333333333...33",
+ ".33363333333333.333",
+ ".33303333333333333.",
+ ".33333333333333333.",
+ "..6666666663322..33",
+ "...6666666622......",
+ ".....22222.........")
+wave = (0, 1, 2, 2, 1, 0, -1, -2, -2, -1)
+
+
+def render(name, t):
+    canvas = Surface()
+    def box(x, y, w, h, ink):
+        for j in range(max(0, y), min(32, y+h)):
+            for i in range(max(0, x), min(64, x+w)):
+                canvas[i,j] = ink
+
+    def sprite(rows, x, y):
+        for j, row in enumerate(rows):
+            for i, color in enumerate(row):
+                if color != "." and 0 <= x+i < 64 and 0 <= y+j < 32:
+                    canvas[x+i,y+j] = int(color)
+
+    for i in range(20):
+        x = (i*23+7) % 64
+        y = (i*i*7+i*3+5) % 31
+        if name == "rocket":
+            y = (y+t*2) % 32
+        canvas[x,y] = 6 if (t+i)%17 == 0 else 2
+    if name == "owl":
+        box(48,3,7,9,4)
+        box(47,5,9,5,4)
+        box(51,3,6,7,0)
+        box(0,24,50,2,8)
+        for i in range(8):
+            box(40+i,24-i,3,2,8)
+        box(47,16,5,2,3)
+        x = 24 + wave[(t//8)%10]
+        sprite(owl,x,9)
+        if t%33 in (0,1):
+            for k in (1,7):
+                box(x+k,12,5,5,7)
+                box(x+k,14,5,1,6)
+        for i in range(4):
+            box(7+i*16,14+wave[(t+i*3)%10],1,1,4)
+    elif name == "rocket":
+        x = 26 + 3*wave[(t//4)%10]
+        y = 6 + wave[(t//2)%10]
+        box(x+4,y+13,5,3+t%3,5)
+        box(x+5,y+13,3,5+t%4,4)
+        box(x+6,y+13,1,3,6)
+        sprite(rocket,x,y)
+        box(7,8,8,8,7)
+        box(5,10,12,4,7)
+        for i in range(18):
+            box(2+i,14-i//3,1,1,4)
+    elif name == "skyline":
+        skyline(box, t)
+    else:
+        box(45,8,9,10,4)
+        box(43,10,13,6,4)
+        for i in range(16):
+            box(i*4,17+wave[(i+t)%10],4,3,2)
+            box(i*4,27+wave[(i-t)%10],4,2,3)
+        x = 64 - (t % 84)
+        y = 13 + wave[(t//2)%10]
+        sprite(whale,x,y)
+        if t%21 < 10:
+            for i in range(4):
+                box(x+6+i,y-1-i,1,1,6)
+                box(x+6-i,y-1-i,1,1,6)
+
+    return canvas
+
+
+def skyline(box, t):
+    # Moon, a passing light, illuminated towers and river reflections.
+    box(47, 3, 6, 6, 4)
+    box(46, 4, 8, 4, 4)
+    box((t//2)%64, 2, 2, 1, 6 if t%5 else 5)
+    for x, w, h in ((0,7,9),(8,5,14),(14,5,8),(20,9,16),(30,6,10),
+                    (37,5,13),(43,8,7),(52,6,11),(59,5,8)):
+        box(x, 24-h, w, h, 1)
+        for i in range(x+1, x+w-1, 3):
+            for j in range(25-h, 23, 3):
+                if (i+j+t//30)%5:
+                    box(i,j,1,1,4 if (i+j)%3 else 3)
+    box(22,6,5,3,2)
+    box(24,2,1,5,6)
+    box(24,1,1,1,5 if t%14<7 else 2)
+    box(0,24,64,1,2)
+    for i in range(19):
+        box((i*13+wave[(t//2+i)%10])%64,26+i%6,3,1,4 if i%4==0 else 2)
+
+
+def packet(state):
+    if state[4:6] != b"A ":
+        return state
+    name = state[6:].decode("ascii")
+    tick = int(monotonic()*10)
+    data = bytearray(state[:4] + b"P ")
+    for color in colors:
+        data.extend(color.to_bytes(3, "big"))
+    for n in range(24):
+        frame = render(name, tick+n).encode()
+        if len(data)+len(frame) > 12000:
+            break
+        data.extend(frame)
+    return bytes(data)
