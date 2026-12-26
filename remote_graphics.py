@@ -157,6 +157,11 @@ def skyline(box, t):
         box((i*13+wave[(t//2+i)%10])%64,26+i%6,3,1,4 if i%4==0 else 2)
 
 
+# Leave room for headers within a typical Ethernet TCP segment.
+# The M4 still accepts the original format and variable frame counts.
+MAX_BATCH = 1152
+
+
 def packet(state):
     if state[4:6] != b"A ":
         return state
@@ -167,7 +172,9 @@ def packet(state):
         data.extend(color.to_bytes(3, "big"))
     for n in range(24):
         frame = render(name, tick+n).encode()
-        if len(data)+len(frame) > 12000:
+        if len(data)+len(frame) > MAX_BATCH:
+            if n == 0:
+                raise ValueError("Scene frame exceeds panel batch limit")
             break
         data.extend(frame)
     return bytes(data)
