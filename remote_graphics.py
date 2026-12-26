@@ -85,6 +85,9 @@ def render(name, t):
                 if color != "." and 0 <= x+i < 64 and 0 <= y+j < 32:
                     canvas[x+i,y+j] = int(color)
 
+    if name == "skyline":
+        skyline(box, t)
+        return canvas
     for i in range(20):
         x = (i*23+7) % 64
         y = (i*i*7+i*3+5) % 31
@@ -92,9 +95,8 @@ def render(name, t):
             y = (y+t*2) % 32
         canvas[x,y] = 6 if (t+i)%17 == 0 else 2
     if name == "owl":
-        box(48,3,7,9,4)
-        box(47,5,9,5,4)
-        box(51,3,6,7,0)
+        box(46, 1, 11, 11, 0)
+        moon(box)
         box(0,24,50,2,8)
         for i in range(8):
             box(40+i,24-i,3,2,8)
@@ -118,8 +120,6 @@ def render(name, t):
         box(5,10,12,4,7)
         for i in range(18):
             box(2+i,14-i//3,1,1,4)
-    elif name == "skyline":
-        skyline(box, t)
     else:
         box(45,8,9,10,4)
         box(43,10,13,6,4)
@@ -137,24 +137,33 @@ def render(name, t):
     return canvas
 
 
+def moon(box):
+    for y, width in enumerate((3, 7, 7, 9, 9, 9, 7, 7, 3)):
+        box(51-width//2, 2+y, width, 1, 4)
+
+
 def skyline(box, t):
-    # Moon, a passing light, illuminated towers and river reflections.
-    box(47, 3, 6, 6, 4)
-    box(46, 4, 8, 4, 4)
-    box((t//2)%64, 2, 2, 1, 6 if t%5 else 5)
-    for x, w, h in ((0,7,9),(8,5,14),(14,5,8),(20,9,16),(30,6,10),
-                    (37,5,13),(43,8,7),(52,6,11),(59,5,8)):
-        box(x, 24-h, w, h, 1)
-        for i in range(x+1, x+w-1, 3):
-            for j in range(25-h, 23, 3):
-                if (i+j+t//30)%5:
-                    box(i,j,1,1,4 if (i+j)%3 else 3)
-    box(22,6,5,3,2)
-    box(24,2,1,5,6)
-    box(24,1,1,1,5 if t%14<7 else 2)
+    # A dark silhouette with illuminated rooflines and windows. Avoid
+    # transmitting the same solid-color walls on every scanline.
+    moon(box)
+    for x, y in ((3,5),(13,2),(35,4),(41,8),(61,3)):
+        box(x,y,1,1,2)
+    for x, width, top in ((0,6,15),(7,6,10),(14,5,17),(20,9,8),
+                          (30,5,14),(36,5,11),(42,8,18),(51,6,14),(58,6,16)):
+        box(x,top,width,1,2)
+        for j in range(top+2,24,3):
+            box(x+1,j,2,1,4 if (x+j)%3 else 3)
+            if width >= 8:
+                box(x+width-3,j,2,1,4)
+    box(22,6,5,2,3)
+    box(24,2,1,4,6)
+    box(24,1,1,1,5 if t%20<10 else 2)
     box(0,24,64,1,2)
-    for i in range(19):
-        box((i*13+wave[(t//2+i)%10])%64,26+i%6,3,1,4 if i%4==0 else 2)
+    for i in range(10):
+        drift = wave[(t//4+i)%10]
+        box(3+i*6+drift,26+(i*3)%5,3,1,2)
+    for i in range(3):
+        box(48+i+wave[(t//3+i)%10],26+2*i,6-i,1,4)
 
 
 # Leave room for headers within a typical Ethernet TCP segment.
