@@ -1,5 +1,7 @@
 """Render original 64x32 scenes into bounded, data-only horizontal spans."""
 from time import monotonic
+from functools import lru_cache
+from zlib import crc32
 
 colors = (0, 0x132056, 0x3460B0, 0x10BBC2, 0xFFC146, 0xFF5638,
           0xDCEEFF, 0x9959D1, 0x673724)
@@ -101,14 +103,18 @@ def render(name, t):
         for i in range(8):
             box(40+i,24-i,3,2,8)
         box(47,16,5,2,3)
-        x = 24 + wave[(t//8)%10]
+        x = 24
         sprite(owl,x,9)
-        if t%33 in (0,1):
+        # Shift the gaze while the feet stay planted.
+        for k in (3, 9):
+            box(x+k,14,1,1,6)
+            box(x+k+wave[(t//4)%10]//2,14,1,1,0)
+        if t%40 in (24,25):
             for k in (1,7):
                 box(x+k,12,5,5,7)
                 box(x+k,14,5,1,6)
         for i in range(4):
-            box(7+i*16,14+wave[(t+i*3)%10],1,1,4)
+            box(6+i*16+wave[(t//2+i*3)%10],14+wave[(t//2+i*3+2)%10],1,1,4)
     elif name == "rocket":
         x = 26 + 3*wave[(t//4)%10]
         y = 6 + wave[(t//2)%10]
@@ -187,3 +193,35 @@ def packet(state):
             break
         data.extend(frame)
     return bytes(data)
+
+# v4: a full first frame followed by changed runs. Ink 9 clears a run.
+LOOPS = {"owl": 40, "skyline": 120, "ocean": 84, "rocket": 40}
+CHUNK = 1024
+
+
+@lru_cache(maxsize=8)
+def clip(name):
+    data = bytearray()
+    for color in colors:
+        data.extend(color.to_bytes(3, "big"))
+    previous = Surface()
+    for t in range(LOOPS[name]):
+        current = render(name, t)
+        delta = Surface()
+        for y, row in enumerate(current.rows):
+            for x, ink in enumerate(row):
+                if previous.rows[y][x] != ink:
+                    delta[x, y] = ink or 9
+        data.extend(delta.encode())
+        previous = current
+    if len(data) > 24576:
+        raise ValueError("Loop exceeds M4 memory budget")
+    return bytes(data)
+
+
+def manifest(state):
+    if state[4:6] != b"A ":
+        return state
+    name = state[6:].decode("ascii")
+    raw = clip(name)
+    return state + f" {crc32(raw):08x} {len(raw)}".encode()
