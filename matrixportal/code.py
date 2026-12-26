@@ -21,7 +21,7 @@ import adafruit_requests
 import adafruit_connection_manager as manager
 from adafruit_esp32spi import adafruit_esp32spi
 
-url = "http://192.168.4.55:8765/v3"
+url = "http://192.168.4.55:8765"
 line = label.Label(terminalio.FONT, text="BOOT", color=0x007766, x=1, y=16)
 scene = displayio.Group()
 scene.append(line)
@@ -30,8 +30,11 @@ time.sleep(1)
 esp = adafruit_esp32spi.ESP_SPIcontrol(
     board.SPI(), digitalio.DigitalInOut(board.ESP_CS),
     digitalio.DigitalInOut(board.ESP_BUSY), digitalio.DigitalInOut(board.ESP_RESET))
-session = adafruit_requests.Session(manager.get_radio_socketpool(esp),
-                                    manager.get_radio_ssl_context(esp))
+def new_session():
+    return adafruit_requests.Session(manager.get_radio_socketpool(esp),
+                                     manager.get_radio_ssl_context(esp))
+
+session = new_session()
 
 clock = displayio.Group()
 face = displayio.Bitmap(50, 17, 2)
@@ -88,79 +91,108 @@ def tint(rgb, level):
     return result
 
 
-def fetch():
-    gc.collect()
-    with session.get(url, timeout=6, headers={"Connection":"close"}) as response:
+def get(path, limit):
+    global problem
+    problem = "NETWORK"
+    with session.get(url + path, timeout=4, headers={"Connection":"close"}) as response:
         if response.status_code != 200:
-            raise ValueError("HTTP status")
+            problem = "HTTP " + str(response.status_code)
+            raise ValueError(problem)
+        problem = "LENGTH"
         size = int(response.headers.get("content-length", "-1"))
-        if not 7 <= size <= 12000:
-            raise ValueError("Bad length")
-        data = response.content
-        if len(data) != size:
-            raise ValueError("Truncated packet")
-        return data
+        if not 1 <= size <= limit:
+            raise ValueError(problem)
+        problem = "SHORT READ"
+        raw = response.content
+        if len(raw) != size:
+            raise ValueError(problem)
+        return raw
 
-def play(data, level):
-    if len(data) < 34:
-        raise ValueError("Missing palette")
-    for i in range(9):
-        k = 6 + 3*i
-        inks[i] = tint((data[k]<<16) | (data[k+1]<<8) | data[k+2], level)
-    pos = 33
-    count = 0
-    while pos < len(data):
-        if count >= 24:
-            raise ValueError("Too many frames")
-        start = time.monotonic()
+def advance(raw, pos):
+    if pos == len(raw):
+        pos = 27
+    if pos == 27:
         canvas.fill(0)
-        while data[pos]:
-            code = data[pos]
-            offset = ((code & 15)<<8) | data[pos+1]
-            width = data[pos+2]
-            ink = code >> 4
-            x = offset & 63
-            y = offset >> 6
-            if not 1 <= ink <= 8 or y >= 32 or width == 0 or x+width > 64:
-                raise ValueError("Invalid span")
-            for j in range(x, x+width):
-                canvas[j,y] = ink
-            pos += 3
-        pos += 1
+    while raw[pos]:
+        code = raw[pos]
+        offset = ((code & 15)<<8) | raw[pos+1]
+        width = raw[pos+2]
+        ink = code >> 4
+        x, y = offset & 63, offset >> 6
+        if not 1 <= ink <= 9 or y >= 32 or not width or x + width > 64:
+            raise ValueError("Bad span")
+        if ink == 9:
+            ink = 0
+        for j in range(x, x+width):
+            canvas[j,y] = ink
+        pos += 3
+    return pos + 1
+
+def play(raw, pos, frames):
+    for _ in range(frames):
+        start = time.monotonic()
+        pos = advance(raw, pos)
         if display.root_group is not gallery:
             display.root_group = gallery
-        count += 1
-        time.sleep(max(0, 0.1 - (time.monotonic()-start)))
+        time.sleep(max(0, 0.085 - (time.monotonic()-start)))
+    return pos
 
+cached = None
+raw = None
 previous = None
+pos = 27
 silent = False
+failures = 0
 while True:
     problem = "NO WIFI"
     try:
         if not esp.is_connected:
-            previous = None
             if not silent:
                 status("WIFI")
+            previous = None
             esp.connect_AP(os.getenv("CIRCUITPY_WIFI_SSID"),
                            os.getenv("CIRCUITPY_WIFI_PASSWORD"))
-        problem = "NO SERVER"
-        data = fetch()
+        data = get("/v4", 134)
         problem = "BAD FRAME"
         level = int(data[:3].decode("utf-8"))
         mode = data[3:6]
-        if not 0 <= level <= 100 or mode not in (b" C ", b" M ", b" P ", b" X "):
-            raise ValueError("Invalid header")
+        if not 0 <= level <= 100 or mode not in (b" C ", b" M ", b" A ", b" X "):
+            raise ValueError(problem)
         silent = level == 0 or mode == b" X "
         if silent:
             display.root_group = dark
             previous = None
             time.sleep(3)
-        elif mode == b" P ":
-            previous = None
-            play(data, level)
+        elif mode == b" A ":
+            key = data[6:]
+            if cached != key:
+                name, version, length = key.decode("utf-8").split()
+                size = int(length)
+                if not 28 <= size <= 24576 or not name.isalpha():
+                    raise ValueError(problem)
+                status("LOADING")
+                previous = cached = raw = None
+                gc.collect()
+                raw = bytearray(size)
+                for at in range(0, size, 1024):
+                    part = get("/clip/" + name + "/" + str(at//1024), 1024)
+                    if len(part) != min(1024, size-at):
+                        raise ValueError("Clip length")
+                    raw[at:at+len(part)] = part
+                    part = None
+                    time.sleep(0.04)
+                cached = key
+                # Recheck expiry or cancellation after a long download.
+                continue
+            problem = "BAD PIXELS"
+            if previous != data:
+                for i in range(9):
+                    k = 3*i
+                    inks[i] = tint((raw[k]<<16) | (raw[k+1]<<8) | raw[k+2], level)
+                pos = 27
+            previous = data
+            pos = play(raw, pos, 40)
         else:
-            if len(data) > 134:
-                raise ValueError("Invalid text")
             if previous != data:
                 text = data[6:].decode("utf-8")
                 if mode == b" C ":
@@ -181,10 +213,30 @@ while True:
                     time.sleep(0.04)
             else:
                 time.sleep(3)
+        failures = 0
     except Exception as exc:
-        previous = None
-        print(type(exc).__name__, exc)
-        if not silent:
+        failures += 1
+        print(problem, type(exc).__name__, exc)
+        if "timed out" in str(exc).lower() or "timeout" in str(exc).lower():
+            problem = "TIMEOUT"
+        if isinstance(exc, MemoryError):
+            cached = raw = None
+            problem = "LOW MEMORY"
+        if problem == "BAD PIXELS":
+            cached = raw = None
+        if failures == 6 and problem in ("NETWORK", "TIMEOUT", "NO WIFI", "SHORT READ", "LOW MEMORY"):
+            import supervisor
+            supervisor.reload()
+        if failures >= 2 and not silent:
             status(problem)
-        time.sleep(4)
-    data = None
+            previous = None
+        if failures % 3 == 0:
+            try:
+                esp.reset()
+                session = new_session()
+            except Exception as reset_error:
+                print("Radio reset", reset_error)
+        if failures == 1 and previous and previous[3:6] == b" A " and raw:
+            pos = play(raw, pos, 12)
+        else:
+            time.sleep(min(5, failures))
