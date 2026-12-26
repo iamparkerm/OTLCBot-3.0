@@ -36,3 +36,19 @@ Install the server before copying matrixportal/code.py to the M4. The client pol
 The M4 retains local digits, text scrolling, color scaling and playback. The EliteBook renders animations in remote_graphics.py. To add a scene, implement render(name,t) using the bounded palette and add the name to panel_features.py command and model choices. Restart the service after server changes. No M4 file changes are required for new scenes within this format. Never send executable code to the board.
 
 Wire format: unchanged /v2 ASCII clock, text and off states. Animations use three ASCII level digits followed by space, P, space and 9 RGB triples. Up to 24 frames follow, nominally 100 ms each. Each horizontal nonblack run uses three bytes (ink index in high nibble and offset high bits in low nibble, offset low byte, width). A zero byte at a run boundary ends the frame. Total response limit 12000 bytes. LAN latency may pause playback between batches.
+
+### Cached playback (current client)
+
+Deploy the server before changing the M4. Check /v4 with /clock selected.
+Copy matrixportal/code.py to CIRCUITPY without changing settings.toml or lib.
+The M4 stores one clip in RAM, polling /v4 about every 3.4 seconds during
+playback. /clip/<scene>/<index> serves 1024-byte pieces. Only graphics data
+crosses the LAN. New animations need a LOOPS entry and command support.
+A clip begins with nine RGB triples followed by frames of horizontal runs
+as in /v3. The first frame is complete. Later frames only change the pixels
+that moved, and ink 9 erases. The loop resets after its final frame.
+
+One transient failure keeps the scene visible, two show a diagnostic outside
+quiet hours, three trigger an ESP reset. Six consecutive network or memory
+failures can reload the CircuitPython app. /board reports the last server
+write, not proof of receipt. The older /v3 endpoint remains available.
