@@ -173,3 +173,44 @@ class DisplayTests(unittest.TestCase):
         self.addCleanup(conn.close)
         conn.request("GET", "/v2")
         self.assertEqual(conn.getresponse().read(), b"050 A rocket")
+
+    def test_remote_scene(self):
+        self.board.start()
+        self.addCleanup(self.board.shutdown)
+        self.send("/night off")
+        self.send("/brightness 50")
+        self.send("/art skyline 1m")
+        for path in ("/v2", "/v3"):
+            conn = HTTPConnection(*self.board.server_address, timeout=3)
+            self.addCleanup(conn.close)
+            conn.request("GET", path)
+            reply = conn.getresponse()
+            data = reply.read()
+            self.assertEqual(int(reply.getheader("Content-Length")), len(data))
+            if path == "/v2":
+                self.assertEqual(data, b"050 A skyline")
+            else:
+                self.assertTrue(data.startswith(b"050 P "))
+                self.assertTrue(34 < len(data) <= 12000)
+
+    def test_packet_roundtrip(self):
+        from remote_graphics import packet, render
+        from panel_features import ART
+        for state in (b"000 X off", b"100 C 1:00 PM", b"040 M Hi"):
+            self.assertEqual(packet(state), state)
+        for name in ART:
+            with patch("remote_graphics.monotonic", return_value=0):
+                data = packet(b"100 A " + name.encode())
+            pos = 33
+            n = 0
+            while pos < len(data):
+                rows = [bytearray(64) for _ in range(32)]
+                while data[pos]:
+                    code, low, width = data[pos:pos+3]
+                    y, x = divmod(256*(code%16)+low, 64)
+                    rows[y][x:x+width] = bytes([code//16])*width
+                    pos += 3
+                pos += 1
+                self.assertEqual(rows, render(name, n).rows)
+                n += 1
+            self.assertTrue(1 <= n <= 24)
