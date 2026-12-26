@@ -224,3 +224,34 @@ class DisplayTests(unittest.TestCase):
                     data = packet(b"100 A " + name.encode())
                 self.assertTrue(34 < len(data) <= 1152)
                 self.assertEqual(data[-1], 0)
+
+    def test_http_expiry_and_status(self):
+        self.send("/night off")
+        self.send("/brightness 50")
+        self.board.start()
+        self.addCleanup(self.board.shutdown)
+        with patch("norm_display.monotonic") as tick:
+            tick.return_value = 100
+            self.send("/art skyline 1m")
+            for t in (100, 159, 160, 163):
+                tick.return_value = t
+                conn = HTTPConnection(*self.board.server_address, timeout=3)
+                self.addCleanup(conn.close)
+                conn.request("GET", "/v3")
+                reply = conn.getresponse()
+                data = reply.read()
+                self.assertEqual(reply.status, 200)
+                self.assertEqual(len(data), int(reply.getheader("Content-Length")))
+                self.assertTrue(data.startswith(b"050 P " if t < 160 else b"050 C "))
+        self.send("/board")
+        self.assertIn("sent: clock", self.api.call.call_args.kwargs["text"])
+
+    def test_round_moons_and_skyline_budget(self):
+        from remote_graphics import render, MAX_BATCH
+        for t in range(120):
+            for name in ("owl", "skyline"):
+                frame = render(name, t)
+                self.assertEqual([row[46:57].count(4) for row in frame.rows[2:11]],
+                                 [3,7,7,9,9,9,7,7,3])
+                if name == "skyline":
+                    self.assertLessEqual(33 + 4*len(frame.encode()), MAX_BATCH)
