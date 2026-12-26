@@ -14,3 +14,17 @@ Privately message the paired bot owner commands:
 Use integer s, m or h durations from 10 seconds through 24 hours. An initial duration token is reserved. Up to 128 printable ASCII characters. The latest command replaces any previous one. Time starts at acceptance, with about three seconds of polling delay.
 
 Deploy server first. GET /message.txt supports legacy scrolling clients. GET /panel supplies a C or M prefix for stationary clock or scrolling text. Copy matrixportal/code.py to CIRCUITPY after checking the URL against your LAN address. Keep settings.toml on-device with CIRCUITPY_WIFI_SSID and CIRCUITPY_WIFI_PASSWORD. Keep the working ESP32SPI, requests, connection manager and display text libraries and their dependencies. No additional clock library required on the board.
+
+### Family display firmware (/v2)
+
+Deploy the server first. Test with python3 -m unittest -q, restart otlc-beta, then check GET /v2 on the configured LAN listener. The legacy /panel clock endpoint remains available. Copy matrixportal/code.py to CIRCUITPY, preserving lib and settings.toml. No additional M4 libraries. The screen goes dark on lost connection and retries. Revert firmware first when rolling back.
+
+Private paired owner commands:
+
+- /board lists settings. /brightness 40 or /brightness auto. Auto uses New York time, 100 from 08:00 to 19:00, 40 from 06:30 to 08:00 and 19:00 to 21:00, otherwise 20. Software color scaling has discrete steps.
+- /night 22:00 06:30 is the default blackout. /night off disables it. /off blanks until /on, /clock, changing night hours or restart. /on bypasses night for 30 minutes. /clock restores automatic hours, cancels active content and suppresses routines for one minute.
+- /art owl 1m, /art rocket 30s or /art ocean 5m. Default 60 seconds. Messages and art replace one another. Their timers run during blackout.
+- /norm Tell everyone to brush their teeth in a funny way for two minutes. Local Qwen chooses a validated message, brightness, animation or clock action. No shell, file, schedule or general agent access. Inference may delay other commands. Normal display commands bypass Qwen.
+- /weather 07:00 enables a daily three-minute report for northern Manhattan. Forecast from [Open-Meteo](https://open-meteo.com/), CC BY 4.0, rounded and formatted for this sign. The EliteBook contacts the API up to two minutes early with fixed approximate coordinates only. No Telegram content goes to the weather provider. Failed fetches fall back to normal content.
+- /school 08:00 sets weekday departure, with reminders during the first 20 seconds of each of the preceding 20 minutes. No school calendar or holiday filtering. Weather takes precedence. /school off and /weather off are defaults. Active manual banners and art take priority over both.
+- Only preferences persist in panel.json beside the owner config. Commands require private owner access. Anyone with LAN reachability can still read display text. No new port or token required.
