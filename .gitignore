@@ -20,3 +20,7 @@
 !send_weekly.py
 !otlc-weekly.timer
 !otlc-weekly.service
+
+!rag_lab.py
+!rag_answer.py
+!rag_benchmark.py
