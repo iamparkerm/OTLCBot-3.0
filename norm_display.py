@@ -2,6 +2,7 @@
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from threading import Thread, RLock
 from panel_features import Features
+from remote_graphics import packet
 from datetime import datetime
 from zoneinfo import ZoneInfo
 from time import monotonic
@@ -18,14 +19,18 @@ class Banner(BaseHTTPRequestHandler):
         pass
 
     def do_GET(self):
-        if self.path not in ("/message.txt", "/panel", "/v2"):
+        if self.path not in ("/message.txt", "/panel", "/v2", "/v3"):
             self.send_error(404)
             return
-        data = self.server.panel() if self.path == "/v2" else self.server.frame()
+        if self.path == "/v3":
+            data = packet(self.server.panel())
+        else:
+            data = self.server.panel() if self.path == "/v2" else self.server.frame()
         if self.path == "/message.txt":
             data = data[2:]
         self.send_response(200)
-        self.send_header("Content-Type", "text/plain")
+        mime = "application/octet-stream" if self.path == "/v3" else "text/plain"
+        self.send_header("Content-Type", mime)
         self.send_header("Content-Length", str(len(data)))
         self.send_header("Cache-Control", "no-store")
         self.end_headers()
