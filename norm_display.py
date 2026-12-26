@@ -2,7 +2,7 @@
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from threading import Thread, RLock
 from panel_features import Features
-from remote_graphics import packet
+from remote_graphics import packet, manifest, clip, CHUNK, LOOPS
 from datetime import datetime
 from zoneinfo import ZoneInfo
 from time import monotonic
@@ -22,25 +22,34 @@ class Banner(BaseHTTPRequestHandler):
         pass
 
     def do_GET(self):
-        if self.path not in ("/message.txt", "/panel", "/v2", "/v3"):
+        chunk = re.fullmatch(r"/clip/([a-z]+)/([0-9]{1,2})", self.path)
+        if chunk and chunk[1] in LOOPS:
+            start = CHUNK * int(chunk[2])
+            data = clip(chunk[1])[start:start+CHUNK]
+            if not data:
+                self.send_error(404)
+                return
+        elif self.path == "/v4":
+            data = manifest(self.server.panel())
+        elif self.path not in ("/message.txt", "/panel", "/v2", "/v3"):
             self.send_error(404)
             return
-        if self.path == "/v3":
+        elif self.path == "/v3":
             data = packet(self.server.panel())
         else:
             data = self.server.panel() if self.path == "/v2" else self.server.frame()
         if self.path == "/message.txt":
             data = data[2:]
         self.send_response(200)
-        mime = "application/octet-stream" if self.path == "/v3" else "text/plain"
+        mime = "application/octet-stream" if chunk or self.path == "/v3" else "text/plain"
         self.send_header("Content-Type", mime)
         self.send_header("Content-Length", str(len(data)))
         self.send_header("Cache-Control", "no-store")
         self.end_headers()
         self.wfile.write(data)
-        if self.path == "/v3":
+        if self.path in ("/v3", "/v4"):
             self.wfile.flush()
-            self.server.last_v3 = (monotonic(), data[4:5], len(data))
+            self.server.last_v3 = (monotonic(), data[4:5], len(data), self.path)
 
 
 class Display(Features, HTTPServer):
