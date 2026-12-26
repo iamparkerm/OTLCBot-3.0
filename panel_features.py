@@ -164,7 +164,15 @@ class Features:
             try:
                 if not arg or len(arg) > 400:
                     return "Try /norm Show a funny two-minute reminder to brush teeth."
-                command = plan(arg, chat, model)
+                command = direct_action(arg)
+                if command == "dim":
+                    now = datetime.now(ZoneInfo("America/New_York"))
+                    level = self.brightness(now.hour*60 + now.minute)
+                    if level <= 1:
+                        return "Already dark or at minimum brightness."
+                    command = f"/brightness {max(1, level//3)}"
+                if command is None:
+                    command = plan(arg, chat, model)
             except Exception:
                 return "Qwen could not make a valid display request. No change."
             return command + "\n" + self.control(command, chat, model)
@@ -213,6 +221,44 @@ class Features:
         return "Try /board."
 
 
+def direct_action(prompt):
+    """Resolve simple controls. Leave composition and ambiguous requests to Qwen."""
+    text = " ".join(prompt.lower().split()).rstrip(".!?")
+    if re.search(r"\b(write|message|announce|say|remind|joke|story|caption|quote|"
+                 r"scroll|text|tell|don't|not|never|instead|except|without)\b", text):
+        return None
+    if re.search(r"(?:^|[.!,] )(?:please )?dim (?:the |this )?"
+                 r"(?:board|display|screen|lights|it)(?: considerably| a lot| way down)?$", text):
+        return "dim"
+    if re.fullmatch(r"(?:please )?(?:restore|reset|return to|use|go back to) "
+                    r"(?:the )?(?:auto|automatic) brightness", text):
+        return "/brightness auto"
+    if re.search(r"\b(?:see|show|display|restore|go back to|return to|switch to|bring back) "
+                 r"(?:me )?(?:the )?(?:current )?(?:clock|time)$", text):
+        return "/clock"
+    if not re.search(r"\b(?:see|show|display|watch|play|animate)\b", text):
+        return None
+    aliases = {"rocket": r"rockets?|outer space|spaceships?|spacecraft",
+               "ocean": r"oceans?|whales?|underwater",
+               "skyline": r"skyline|cityscape|new york city",
+               "owl": r"owls?"}
+    matches = [name for name, terms in aliases.items()
+               if re.search(r"\b(?:" + terms + r")\b", text)]
+    if len(matches) != 1:
+        return None
+    duration = re.search(r"\bfor (a|an|one|two|three|five|ten|[0-9]{1,5})[- ]?"
+                         r"(s|sec|seconds?|m|min|minutes?|h|hours?)$", text)
+    if duration:
+        amount, unit = duration.groups()
+        words = {"a":1, "an":1, "one":1, "two":2, "three":3, "five":5, "ten":10}
+        seconds = int(words.get(amount, amount)) * {"s":1, "m":60, "h":3600}[unit[0]]
+    elif re.search(r"\b(for|until|minutes?|seconds?|hours?)\b|\d", text):
+        return None
+    else:
+        seconds = 60
+    return f"/art {matches[0]} {seconds}s"
+
+
 def plan(prompt, chat, model):
     schema = {"type": "object", "properties": {
         "action": {"type": "string", "enum": ["display", "art", "clock", "brightness"]},
@@ -222,6 +268,9 @@ def plan(prompt, chat, model):
               "display: write a short family-friendly message, dry humor if requested, "
               "one printable ASCII line under 100 characters. art: owl, rocket, skyline or ocean. "
               "clock: empty value. brightness: 1 to 100 or auto. "
+              "Use art for visual requests, clock to see the time. "
+              "Only use display for text intended for the sign. Never put action names, "
+              "duration or brightness metadata in the banner. "
               "Default duration 120 seconds. Convert minutes to seconds.")
     raw, _ = chat({"model": model, "think": False, "stream": False, "keep_alive": 0,
                    "format": schema, "options": {"temperature": 0.3, "num_predict": 160},
@@ -240,5 +289,7 @@ def plan(prompt, chat, model):
     if action == "art" and value in ART:
         return f"/art {value} {seconds}s"
     if action == "display" and 1 <= len(value.strip()) <= 128 and value.isascii() and value.isprintable():
+        if re.search(r"\b(?:message|brightness|duration|action|seconds)\s*:", value, re.I):
+            raise ValueError
         return f"/display {seconds}s {value.strip()}"
     raise ValueError
