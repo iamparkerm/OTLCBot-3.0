@@ -233,6 +233,9 @@ class GroupQuestions:
         return True
 
 
+display_server = None
+
+
 def handle(api, update, owner, code, sandbox=None, group=None):
     if group is not None and group.route(api, update):
         return owner
@@ -248,7 +251,11 @@ def handle(api, update, owner, code, sandbox=None, group=None):
         return None
     if uid != owner:
         return owner
-    if text == "/status":
+    if text.split(maxsplit=1)[:1] == ["/display"]:
+        reply = (display_server.publish(text.lstrip()) if display_server is not None
+                 else "Display service is offline.")
+        api.call("sendMessage", chat_id=owner, text=reply)
+    elif text == "/status":
         api.call("sendMessage", chat_id=owner,
                  text="Weekend Update beta online. Synthetic week only. No chat logging.")
     elif text == "/health":
@@ -361,6 +368,16 @@ def service():
     username = check_bot(api, expected)
     sandbox = TestGroupSession(username)
     group = GroupQuestions(group_id, username) if group_id is not None else None
+    global display_server
+    host = os.getenv("NORM_DISPLAY_HOST")
+    if host:
+        from norm_display import Display
+        try:
+            display_server = Display(host)
+            display_server.start()
+        except OSError:
+            display_server = None
+            print("Display unavailable. Check bind address and port 8765.", file=sys.stderr)
     # Skip stale commands after downtime, including an interrupted /update.
     types = ["message"]
     pending = api.call("getUpdates", offset=-1, timeout=0, allowed_updates=types)
