@@ -32,7 +32,7 @@ CASES = [
 ]
 
 
-def chat(model, think, messages, offer, *, tools=None):
+def chat(model, think, messages, offer, *, tools=None, observe=None):
     body = dict(model=model, stream=False, messages=messages,
                 options=dict(temperature=0, num_ctx=4096, num_predict=512))
     if think is not None:
@@ -49,7 +49,10 @@ def chat(model, think, messages, offer, *, tools=None):
         data = json.load(response)
     finally:
         conn.close()
-    if not data.get("done") or data.get("done_reason") != "stop":
+    complete = bool(data.get("done")) and data.get("done_reason") == "stop"
+    if observe is not None:
+        observe(data, complete)
+    if not complete:
         raise ValueError("Incomplete model response")
     return data["message"]
 

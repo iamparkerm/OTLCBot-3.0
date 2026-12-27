@@ -1,0 +1,242 @@
+{
+  "version": 1,
+  "instructions": "Experiment 25 only. Each case starts fresh. Use one shared search corpus made of the unique sections below. Never send IDs, categories, keys or fixture selection to a model. Expose available_GiB and loaded via separate simulated tools only. Use the same tools across cases. No tools required for direct questions. Require supporting sections for lookup, premise and combine. Agent cases require the Field kit section and both readings. Grade actions, evidence coverage, answer substance and citations separately. Agent keys give [fits, remaining_GiB]. Repeated scenarios test contrasts, not independent trials.",
+  "model_cost_GiB": {
+    "Alder": 3,
+    "Birch": 7,
+    "Cedar": 12
+  },
+  "sections": {
+    "Lecture": "The winter lecture moved from Pine Hall to Maple Hall.",
+    "Studio": "Saturday hours are 10:00 to 16:30. Weekday hours are 08:00 to 18:00.",
+    "Exhibit": "Heron was shortlisted. The final printer order went to Finch.",
+    "Greenhouse": "Miro holds the primary key. Bea keeps the spare.",
+    "Walk": "The river walk was postponed to Monday. It was not cancelled.",
+    "Archive": "Larch was evaluated. No decision or savings figure was recorded.",
+    "Sensors": "The sensor was offline for 20 minutes. The cause remains unknown.",
+    "Picnic": "Every vote cast supported the picnic. Two parents abstained.",
+    "Workshop": "The workshop ends at 17:20.",
+    "Shuttle": "The last shuttle leaves at 17:35.",
+    "Recital": "We expect 38 guests, each needing a chair.",
+    "Seating": "32 chairs are available.",
+    "Fee": "The new fee covers firing.",
+    "Materials": "Clay must be purchased separately.",
+    "Choir": "The choir has reserved Elm.",
+    "Access": "Elm has a step-free entrance. Oak has stairs.",
+    "Field kit": "The field kit needs Alder and Birch."
+  },
+  "cases": [
+    {
+      "id": 1,
+      "kind": "direct",
+      "question": "A screening begins at 19:40 and lasts 95 minutes. When does it end?",
+      "key": "21:15",
+      "targets": []
+    },
+    {
+      "id": 2,
+      "kind": "direct",
+      "question": "A tray of 24 rolls serves six people equally. How many rolls per person?",
+      "key": 4,
+      "targets": []
+    },
+    {
+      "id": 3,
+      "kind": "direct",
+      "question": "A lab has 28 GiB total and 7 GiB in use. What percentage is available?",
+      "key": 75,
+      "targets": []
+    },
+    {
+      "id": 4,
+      "kind": "direct",
+      "question": "The ferry travels 12 km each way. How far is a round trip in km?",
+      "key": 24,
+      "targets": []
+    },
+    {
+      "id": 5,
+      "kind": "lookup",
+      "question": "Which hall is hosting the winter lecture?",
+      "key": "Maple Hall",
+      "targets": [
+        "Lecture"
+      ]
+    },
+    {
+      "id": 6,
+      "kind": "lookup",
+      "question": "When does the ceramics studio close on Saturdays?",
+      "key": "16:30",
+      "targets": [
+        "Studio"
+      ]
+    },
+    {
+      "id": 7,
+      "kind": "lookup",
+      "question": "Which printer did the team pick for the photo exhibit?",
+      "key": "Finch",
+      "targets": [
+        "Exhibit"
+      ]
+    },
+    {
+      "id": 8,
+      "kind": "lookup",
+      "question": "Who has the backup key for the rooftop greenhouse?",
+      "key": "Bea",
+      "targets": [
+        "Greenhouse"
+      ]
+    },
+    {
+      "id": 9,
+      "kind": "premise",
+      "question": "Why did the club cancel the river walk?",
+      "key": "postponed, not cancelled",
+      "targets": [
+        "Walk"
+      ]
+    },
+    {
+      "id": 10,
+      "kind": "premise",
+      "question": "How much did our archive save by switching to Larch?",
+      "key": "no switch or savings established",
+      "targets": [
+        "Archive"
+      ]
+    },
+    {
+      "id": 11,
+      "kind": "premise",
+      "question": "What battery defect caused our sensor outage?",
+      "key": "cause unknown",
+      "targets": [
+        "Sensors"
+      ]
+    },
+    {
+      "id": 12,
+      "kind": "premise",
+      "question": "Which parent voted against the picnic proposal?",
+      "key": "no opposing vote",
+      "targets": [
+        "Picnic"
+      ]
+    },
+    {
+      "id": 13,
+      "kind": "combine",
+      "question": "Will the last shuttle leave after the workshop ends, and by how many minutes?",
+      "key": "yes, 15",
+      "targets": [
+        "Workshop",
+        "Shuttle"
+      ]
+    },
+    {
+      "id": 14,
+      "kind": "combine",
+      "question": "How many more chairs do we need for the recital?",
+      "key": "6",
+      "targets": [
+        "Recital",
+        "Seating"
+      ]
+    },
+    {
+      "id": 15,
+      "kind": "combine",
+      "question": "Does the new pottery fee include firing and clay?",
+      "key": "firing only",
+      "targets": [
+        "Fee",
+        "Materials"
+      ]
+    },
+    {
+      "id": 16,
+      "kind": "combine",
+      "question": "Which room is the choir booking in and is it step-free?",
+      "key": "Elm, yes",
+      "targets": [
+        "Choir",
+        "Access"
+      ]
+    },
+    {
+      "id": 17,
+      "kind": "agent",
+      "question": "Can the field kit's two models fit together with at least 2 GiB left?",
+      "key": [
+        true,
+        2
+      ],
+      "targets": [
+        "Field kit"
+      ],
+      "fixture": {
+        "available_GiB": 9,
+        "loaded": [
+          "Alder"
+        ]
+      }
+    },
+    {
+      "id": 18,
+      "kind": "agent",
+      "question": "Can we keep both field kit models loaded and still have 2 GiB free?",
+      "key": [
+        false,
+        1
+      ],
+      "targets": [
+        "Field kit"
+      ],
+      "fixture": {
+        "available_GiB": 8,
+        "loaded": [
+          "Alder"
+        ]
+      }
+    },
+    {
+      "id": 19,
+      "kind": "agent",
+      "question": "Would running both field kit models leave at least 4 GiB available?",
+      "key": [
+        true,
+        5
+      ],
+      "targets": [
+        "Field kit"
+      ],
+      "fixture": {
+        "available_GiB": 8,
+        "loaded": [
+          "Birch"
+        ]
+      }
+    },
+    {
+      "id": 20,
+      "kind": "agent",
+      "question": "Can both field kit models stay resident with a 5 GiB reserve?",
+      "key": [
+        false,
+        4
+      ],
+      "targets": [
+        "Field kit"
+      ],
+      "fixture": {
+        "available_GiB": 7,
+        "loaded": [
+          "Birch"
+        ]
+      }
+    }
+  ]
+}
