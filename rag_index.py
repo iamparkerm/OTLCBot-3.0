@@ -112,22 +112,14 @@ def search(rows, question, model, identity, embed):
     return sorted(matches, key=lambda item: -item[0])[:3]
 
 
-def main():
+def local_index(tag, rebuild=False):
+    """Refresh on demand and return a search function bound to this snapshot."""
     import benchmark_embed
-    from rag_answer import ENRICHMENT, generate
+    from rag_answer import ENRICHMENT
     from rag_benchmark import installed
 
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--embedder", default=benchmark_embed.MODEL,
-                        help="Installed local embedding model")
-    parser.add_argument("--rebuild", action="store_true")
-    group = parser.add_mutually_exclusive_group()
-    group.add_argument("--search", metavar="QUESTION")
-    group.add_argument("--ask", metavar="QUESTION")
-    args = parser.parse_args()
-    tag = args.embedder
     if ":cloud" in tag or tag.endswith("-cloud"):
-        parser.error("Only local models are allowed")
+        raise ValueError("Only local models are allowed")
     # This standalone process uses the existing loopback-only embedding client.
     benchmark_embed.MODEL = tag
 
@@ -140,22 +132,43 @@ def main():
 
     cache = ROOT / ".rag-cache"
     if cache.is_symlink():
-        parser.error("Cache must be a local directory")
+        raise ValueError("Cache must be a local directory")
     cache.mkdir(mode=0o700, exist_ok=True)
     database = cache / "sections.sqlite3"
     if database.is_symlink():
-        parser.error("Cache file cannot be a symbolic link")
-    start = monotonic()
+        raise ValueError("Cache file cannot be a symbolic link")
     rows, stats, model = sync(ROOT / "knowledge", database, identity,
-                              benchmark_embed.embed, ENRICHMENT, args.rebuild)
+                              benchmark_embed.embed, ENRICHMENT, rebuild)
+
+    def lookup(question):
+        return search(rows, question, model, identity, benchmark_embed.embed) if rows else []
+
+    return lookup, stats, model
+
+
+def main():
+    import benchmark_embed
+    from rag_answer import generate
+
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--embedder", default=benchmark_embed.MODEL,
+                        help="Installed local embedding model")
+    parser.add_argument("--rebuild", action="store_true")
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument("--search", metavar="QUESTION")
+    group.add_argument("--ask", metavar="QUESTION")
+    args = parser.parse_args()
+    tag = args.embedder
+    start = monotonic()
+    lookup, stats, model = local_index(tag, args.rebuild)
     print(f"{tag} ({model[1][:12]}) | " + " | ".join(
         f"{key}={value}" for key, value in stats.items()) + f" | {monotonic()-start:.3f}s")
-    if not rows:
+    if not stats["sections"]:
         print("No sections found. Add short Markdown documents under knowledge/.")
     if args.ask is None and args.search is None:
         return
     question = args.ask if args.ask is not None else args.search
-    passages = search(rows, question, model, identity, benchmark_embed.embed)
+    passages = lookup(question)
     for score, source, body in passages:
         print(f"\n{score:.3f} [{source}]\n{body}")
     if args.ask is not None:
