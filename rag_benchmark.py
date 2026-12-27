@@ -4,6 +4,7 @@ import hashlib
 from pathlib import Path
 from tempfile import mkstemp
 import os
+import re
 from benchmark_embed import MODEL as EMBEDDER
 from http.client import HTTPConnection
 from time import monotonic
@@ -197,18 +198,111 @@ def benchmark(args, log):
     return int(failed)
 
 
+def check_answer(case, row):
+    """Check source names and length only. No claim verification."""
+    answer = row["answer"].strip()
+    pattern = r"\[([^\[\]\n]*)\]"
+    titles = {s.strip() for s in re.findall(pattern, answer)}
+    prose = re.sub(pattern, " ", answer)
+    invalid = sorted(titles - set(case["retrieved"]))
+    malformed = not all(titles) or "[" in prose or "]" in prose
+    words = len(re.findall(r"\w+(?:[.'’‐‑-]\w+)*", prose))
+    return dict(
+        complete=bool(answer) and row["stop"] == "stop" and row["complete"],
+        words=words, within_limit=0 < words <= 60,
+        cited=sorted(titles), unknown=invalid, malformed=malformed,
+        titles_ok=bool(titles) and not invalid and not malformed,
+        uncited_targets=sorted(set(case["targets"]) - titles),
+    )
+
+
+def score_report(lines):
+    cases, groups = {}, {}
+    for line in lines:
+        if not line.strip():
+            continue
+        row = json.loads(line)
+        if "case" not in row:
+            continue
+        n = row["case"]
+        if "retrieved" in row:
+            if n in cases:
+                raise ValueError(f"Repeated Q{n} in report")
+            cases[n] = row
+        else:
+            key = (row["model"], row["think"])
+            results = groups.setdefault(key, {})
+            if n not in cases or n in results:
+                raise ValueError(f"Missing or duplicate record for Q{n} and {key}")
+            results[n] = check_answer(cases[n], row)
+    if not groups:
+        raise ValueError("No model results in report")
+
+    targets = [c for c in cases.values() if c["targets"]]
+    hits = sum(set(c["targets"]) <= set(c["retrieved"]) for c in targets)
+    print(f"\nRetrieval coverage: {hits}/{len(targets)} cases with target sections")
+    for n, case in cases.items():
+        missing = set(case["targets"]) - set(case["retrieved"])
+        if missing:
+            print(f"Q{n} search missed: {', '.join(sorted(missing))}")
+
+    for (model, think), results in groups.items():
+        print(f"\n{model} thinking={think}")
+        completed = valid = short = 0
+        for n in cases:
+            check = results.get(n)
+            if not check or not check["complete"]:
+                print(f"Q{n} incomplete" if check else f"Q{n} missing result")
+                continue
+            completed += 1
+            valid += check["titles_ok"]
+            short += check["within_limit"]
+            issues = []
+            if not check["cited"]:
+                issues.append("no citations")
+            if check["malformed"]:
+                issues.append("malformed brackets or empty title")
+            if check["unknown"]:
+                issues.append("outside retrieval: " + ", ".join(check["unknown"]))
+            if check["titles_ok"]:
+                issues.append("titles match")
+            if check["uncited_targets"]:
+                issues.append("uncited targets: " + ", ".join(check["uncited_targets"]))
+            if not check["within_limit"]:
+                issues.append("outside 1-60 words")
+            print(f"Q{n} {check['words']} words | " + " | ".join(issues))
+        print(f"Completed {completed}/{len(cases)} | cited only retrieved titles "
+              f"{valid}/{completed} | within length {short}/{completed}")
+    print("Word count excludes bracketed citations. Check facts, premises and citation support manually.")
+
+
 def main():
     parser = argparse.ArgumentParser(description="Compare local models on shared evidence.")
-    parser.add_argument("models", nargs="+", help="qwen gpt or local_tag@off|on|low|medium|high|default")
+    parser.add_argument("models", nargs="*", help="qwen gpt or local_tag@off|on|low|medium|high|default")
     parser.add_argument("--suite", choices=["original", "fresh", "all"], default="original")
+    parser.add_argument("--score", type=Path, help="Read one local JSONL report without inference")
     args = parser.parse_args()
+    if args.score is not None:
+        if args.models:
+            parser.error("Use --score without model arguments")
+        try:
+            with args.score.open(encoding="utf-8") as report:
+                score_report(report)
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            parser.error(f"Cannot score report: {exc}")
+        return 0
+    if not args.models:
+        parser.error("Provide model names or --score REPORT")
     folder = Path(__file__).resolve().parent / "rag-results"
     folder.mkdir(mode=0o700, exist_ok=True)
     fd, path = mkstemp(dir=folder, prefix="run-", suffix=".jsonl")
     print("Local report:", path, flush=True)
     with os.fdopen(fd, "w", encoding="utf-8") as log:
         try:
-            return benchmark(args, log)
+            status = benchmark(args, log)
+            with open(path, encoding="utf-8") as report:
+                score_report(report)
+            return status
         except (OSError, ValueError, RuntimeError) as exc:
             parser.error(str(exc))
 
