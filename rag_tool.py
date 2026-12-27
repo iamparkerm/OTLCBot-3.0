@@ -32,13 +32,13 @@ CASES = [
 ]
 
 
-def chat(model, think, messages, offer):
+def chat(model, think, messages, offer, *, tools=None):
     body = dict(model=model, stream=False, messages=messages,
                 options=dict(temperature=0, num_ctx=4096, num_predict=512))
     if think is not None:
         body["think"] = think
     if offer:
-        body["tools"] = [TOOL]
+        body["tools"] = [TOOL] if tools is None else tools
     conn = HTTPConnection("127.0.0.1", 11434, timeout=600)
     try:
         conn.request("POST", "/api/chat", json.dumps(body),
