@@ -26,3 +26,5 @@
 !rag_benchmark.py
 !rag_index.py
 !test_rag_index.py
+!rag_tool.py
+!test_rag_tool.py
