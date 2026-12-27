@@ -28,3 +28,5 @@
 !test_rag_index.py
 !rag_tool.py
 !test_rag_tool.py
+!rag_agent.py
+!test_rag_agent.py
