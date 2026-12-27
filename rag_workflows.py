@@ -50,11 +50,23 @@ SENTENCE = re.compile(
 
 
 def explanation(text):
-    match = SENTENCE.fullmatch(" ".join(text.split()))
+    normalized = " ".join(text.split())
+    # Accept only the observed extra qualifier, in its specific position.
+    match = SENTENCE.fullmatch(re.sub(r"GiB available, leaving ", "GiB, leaving ",
+                                      normalized, count=1, flags=re.I))
     if not match:
         return None
     extra, available, left, relation, reserve = match.groups()
     return int(available), int(extra), int(left), relation.lower() == "meets", int(reserve)
+
+
+def score_explanation(row):
+    text = row["explain_text"]
+    row["parsed"] = SENTENCE.fullmatch(" ".join(text.split())) is not None
+    decoded = explanation(text)
+    row["recognized"] = decoded is not None
+    row["faithful"] = decoded == (*row["decision"], RESERVE)
+    row["passed"] = row["evidence"] and row["decision_ok"] and row["faithful"]
 
 
 def canonical(value):
@@ -206,15 +218,15 @@ def trial(model, think, case, arm, find):
         row["stage"] = "explain"
         facts = dict(zip(("available", "additional", "remaining", "fits"), decision))
         facts["reserve"] = RESERVE
-        decoded = explanation(single(EXPLAIN, json.dumps(facts)))
-        row["parsed"] = decoded is not None
-        row["faithful"] = decoded == (*decision, RESERVE)
+        single(EXPLAIN, json.dumps(facts))
         row["stage"] = "complete"
     except (HTTPException, OSError, RuntimeError, sqlite3.Error, ValueError, KeyError, TypeError) as exc:
         row["error"] = type(exc).__name__
         row["detail"] = str(exc)[:160]
     row["evidence"] = all(row[k] for k in ("docs", "memory", "inventory"))
-    row["passed"] = row["evidence"] and row.get("decision_ok", False) and row.get("faithful", False)
+    row["passed"] = False
+    if row["stage"] == "complete":
+        score_explanation(row)
     row["seconds"] = round(monotonic()-start, 2)
     return row
 
@@ -224,18 +236,35 @@ def summary(rows):
         group = [r for r in rows if r["arm"] == arm]
         counts = Counter(k for r in group for k, v in r.items() if v is True)
         stops = Counter(r["stage"] for r in group if "error" in r)
-        fields = ("evidence", "names_ok", "verdict_ok", "decision_ok", "parsed", "faithful", "passed")
+        fields = ("evidence", "names_ok", "verdict_ok", "decision_ok", "parsed", "recognized", "faithful", "passed")
         print(arm, "n=", len(group), " ".join(f"{k}={counts[k]}" for k in fields),
               "calls=", sum(len(r["calls"]) for r in group),
               "seconds=", round(sum(r["seconds"] for r in group), 2),
               "stops=", dict(stops), flush=True)
 
 
+def replay(path):
+    """Regrade only completed explanations in memory, without any inference."""
+    groups = {}
+    with path.open(encoding="utf-8") as report:
+        for line in report:
+            row = json.loads(line)
+            if row["stage"] == "complete":
+                score_explanation(row)
+            groups.setdefault(row["model"], []).append(row)
+    for model, rows in groups.items():
+        print("Summary", model)
+        summary(rows)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--model", choices=["both", "gpt", "qwen"], default="both")
     parser.add_argument("--case", choices=["all", *CASES], default="all")
+    parser.add_argument("--score", type=Path, metavar="REPORT", help="Rescore an entire saved workflow report offline")
     args = parser.parse_args()
+    if args.score is not None:
+        return replay(args.score)
     models = [parse_model(k) for k in (["gpt", "qwen"] if args.model == "both" else [args.model])]
     tags = installed()
     for model, _ in models:

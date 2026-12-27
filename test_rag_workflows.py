@@ -26,6 +26,35 @@ DOCS = [(1, w.SOURCE, "Qwen3.5 4B and GPT-OSS 20B")]
 
 
 class Workflows(unittest.TestCase):
+    def test_available_variant(self):
+        for decision in w.KEY.values():
+            text = explain(*decision).replace("GiB, leaving", "GiB available, leaving")
+            row = dict(decision=decision, evidence=True, decision_ok=True, explain_text=text)
+            w.score_explanation(row)
+            self.assertFalse(row["parsed"])
+            self.assertTrue(row["recognized"] and row["faithful"] and row["passed"])
+            row["explain_text"] = text.replace("2 GiB reserve", "4 GiB reserve")
+            w.score_explanation(row)
+            self.assertFalse(row["passed"])
+            self.assertIsNone(w.explanation(text + " Additional claim."))
+
+    @patch("rag_workflows.installed")
+    def test_replay(self, tags):
+        row = dict(model=w.Q, stage="complete", arm="orchestrated", seconds=1, calls=[],
+                   decision=w.KEY["F"], evidence=True, decision_ok=True, passed=False,
+                   explain_text="Loading the missing model uses 13 GiB of 12 GiB available, "
+                                "leaving -1 GiB. This does not meet the 2 GiB reserve.")
+        raw = json.dumps(row)
+        out = io.StringIO()
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "workflow.jsonl"
+            path.write_text(raw, encoding="utf-8")
+            with patch("sys.argv", ["rag_workflows.py", "--score", str(path)]), redirect_stdout(out):
+                w.main()
+            self.assertEqual(path.read_text(encoding="utf-8"), raw)
+        tags.assert_not_called()
+        self.assertIn("parsed=0 recognized=1 faithful=1 passed=1", out.getvalue())
+
     def test_key(self):
         for case, expected in w.KEY.items():
             data = w.evidence(case)
