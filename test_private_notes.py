@@ -39,7 +39,7 @@ class PrivateNotes(unittest.TestCase):
         api = Mock()
         bot.handle(api, update("/ask /notes secret", gid=-1), 42, None,
                    group=bot.GroupQuestions(-1, "norm"))
-        ask.assert_called_once_with("/notes secret")
+        ask.assert_called_once_with("/notes secret", scope="owl")
         request.assert_not_called()
 
     @patch("private_notes.Thread")
@@ -80,6 +80,9 @@ class PrivateNotes(unittest.TestCase):
     @patch("private_notes.embed", side_effect=lambda texts: [[1,0] for t in texts])
     def test_read_only_refresh(self, embed, chat):
         with tempfile.TemporaryDirectory() as d, patch.object(notes, "LAB", Path(d)):
+            guide = patch.object(notes, "GUIDE", Path(d)/"absent.md")
+            guide.start()
+            self.addCleanup(guide.stop)
             folder = Path(d)/"knowledge"
             folder.mkdir()
             (folder/".hidden.md").write_text("hidden")

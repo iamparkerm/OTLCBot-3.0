@@ -915,7 +915,8 @@ class PermanentGroupAccess(unittest.TestCase):
                              self.sandbox, self.group if enabled else None)
 
     @patch("telegram_beta.local_chat", return_value=("84.", {}))
-    def test_members_can_ask_without_history(self, chat):
+    @patch("private_notes.context", return_value=[])
+    def test_members_can_ask_without_history(self, context, chat):
         self.send("/ask@examplebot Twelve times seven?", reply_to_message={"text": "PRIVATE"})
         self.send("/ask Twelve times seven?", uid=11)
         self.assertEqual(chat.call_count, 2)
