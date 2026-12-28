@@ -103,6 +103,18 @@ class ScopedNotes(unittest.TestCase):
             self.skipTest("No OS symlink privilege")
         self.assertNotIn("OLDPRIVATE", str(list(notes.collection("owl"))))
 
+    @patch("private_notes.context", return_value=[])
+    @patch("telegram_beta.local_chat", return_value=("OK", {}))
+    def test_notes_explanation_without_hits(self, chat, context):
+        question = "How does your knowledge base work?"
+        bot.handle(self.api, update("/ask " + question, gid=-1), 42, None, group=self.group)
+        context.assert_called_once_with(question, "owl")
+        system, user = chat.call_args.args[0]["messages"]
+        self.assertEqual(user["content"], question)
+        self.assertIn("shared and Owl Town notes", system["content"])
+        self.assertIn("Personal notes stay private", system["content"])
+        self.assertIn("don't save chats or recall prior messages", system["content"])
+
     @patch("private_notes.context")
     @patch("telegram_beta.local_chat", return_value=("OK", {}))
     def test_sandbox_uses_no_notes(self, chat, context):
