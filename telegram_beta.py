@@ -252,6 +252,14 @@ def handle(api, update, owner, code, sandbox=None, group=None):
         return None
     if uid != owner:
         return owner
+    parts = text.split(maxsplit=1) if isinstance(text, str) else []
+    if parts and parts[0] == "/notes":
+        msg = update["message"]
+        if any(k in msg for k in ("forward_date", "forward_from", "is_automatic_forward", "business_connection_id")):
+            return owner
+        from private_notes import request
+        request(api, owner, parts[1].strip() if len(parts) == 2 else "")
+        return owner
     if text.strip() and text.split(maxsplit=1)[0] in ACTIONS:
         reply = (display_server.control(text.strip(), local_chat, MODEL) if display_server is not None
                  else "Display service is offline.")
@@ -383,7 +391,7 @@ def service():
     types = ["message"]
     pending = api.call("getUpdates", offset=-1, timeout=0, allowed_updates=types)
     offset = pending[-1]["update_id"] + 1 if pending else 0
-    print("Private beta ready. Synthetic inputs only.", file=sys.stderr)
+    print("Private beta ready. Owner notes enabled. Weekend Update uses synthetic inputs.", file=sys.stderr)
     while True:
         for update in api.call("getUpdates", offset=offset, timeout=25, allowed_updates=types):
             offset = update["update_id"] + 1
