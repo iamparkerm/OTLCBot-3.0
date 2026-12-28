@@ -96,6 +96,26 @@ class ScopedNotes(unittest.TestCase):
                 self.assertEqual(len(guide), 4)
                 self.assertIn("does not collect", guide[1][2])
 
+    def test_personality_edits(self):
+        path = self.folder / "draft.md"
+        path.write_text('Model {MODEL} and {"literal": 1}', encoding="utf-8-sig")
+        self.assertEqual(bot.load_personality(path), 'Model ' + bot.MODEL + ' and {"literal": 1}')
+        path.write_text("  ", encoding="utf-8")
+        with self.assertRaises(ValueError):
+            bot.load_personality(path)
+
+    @patch("private_notes.context", return_value=[])
+    @patch("telegram_beta.local_chat", return_value=("OK", {}))
+    def test_personality_shared_by_dm_and_ask(self, chat, context):
+        path = Path(bot.__file__).with_name("personality.md")
+        expected = bot.load_personality(path)
+        with patch.object(bot, "load_personality", side_effect=AssertionError("unexpected reload")):
+            bot.owner_answer("Who are you?")
+            bot.handle(self.api, update("/ask Who are you?", gid=-1), 42, None, group=self.group)
+        self.assertEqual(chat.call_count, 2)
+        for request in chat.call_args_list:
+            self.assertEqual(request.args[0]["messages"][0]["content"], expected)
+
     def test_links_excluded(self):
         try:
             (self.folder/"shared/link.md").symlink_to(self.folder/"history.md")
