@@ -32,11 +32,15 @@ CASES = [
 ]
 
 
-def chat(model, think, messages, offer, *, tools=None, observe=None):
+def chat(model, think, messages, offer, *, tools=None, observe=None, schema=None):
     body = dict(model=model, stream=False, messages=messages,
                 options=dict(temperature=0, num_ctx=4096, num_predict=512))
     if think is not None:
         body["think"] = think
+    if schema is not None:
+        if offer:
+            raise ValueError("Structured answers require a tools-off turn")
+        body["format"] = schema
     if offer:
         body["tools"] = [TOOL] if tools is None else tools
     conn = HTTPConnection("127.0.0.1", 11434, timeout=600)
