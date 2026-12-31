@@ -5,6 +5,7 @@ from pathlib import Path
 import re
 from threading import Lock, Thread
 
+import owl_pilot
 from benchmark_embed import embed
 from weekly_local import local_chat
 
@@ -85,7 +86,7 @@ def collection(scope):
             yield f"{name}/{file}", title, body
 
 
-def passages(question, *, scope="owner"):
+def passages(question, *, scope="owner", full=False):
     records = list(collection(scope))
     if not records:
         _INDEX.pop(scope, None)
@@ -104,7 +105,8 @@ def passages(question, *, scope="owner"):
     for (file, title, body), vector in zip(records, vectors, strict=True):
         score = sum(x*y for x,y in zip(query, vector, strict=True))
         matches.append((score, f"{file} / {title}", body))
-    return sorted(matches, key=lambda m: -m[0])[:3]
+    matches.sort(key=lambda m: -m[0])
+    return matches if full else matches[:3]
 
 
 def terms(text):
@@ -117,17 +119,20 @@ def context(question, scope):
     if scope not in ("owner", "owl"):
         raise ValueError("Invalid automatic search scope")
     try:
-        hits = passages(question, scope=scope)
+        pilot = scope == "owl" and owl_pilot.active()
+        hits = passages(question, scope=scope, full=True) if pilot else passages(question, scope=scope)
+        words = terms(question)
+        eligible = []
+        for score, source, body in hits:
+            title = source.partition(" / ")[-1]
+            overlap = words.intersection(terms(title + " " + body))
+            if score >= STRONG_SCORE or (score >= MIN_SCORE and overlap):
+                eligible.append((score, source, body))
+        selected = owl_pilot.select(question, eligible) if pilot else eligible[:2]
+        return [{"title": source.partition(" / ")[-1], "text": body[:1200]}
+                for _, source, body in selected]
     except Exception:
         return []
-    words = terms(question)
-    selected = []
-    for score, source, body in hits:
-        title = source.partition(" / ")[-1]
-        overlap = words.intersection(terms(title + " " + body))
-        if score >= STRONG_SCORE or (score >= MIN_SCORE and overlap):
-            selected.append({"title": title, "text": body[:1200]})
-    return selected[:2]
 
 
 def answer(question):

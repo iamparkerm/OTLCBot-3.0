@@ -12,6 +12,9 @@ from test_private_notes import update
 
 class ScopedNotes(unittest.TestCase):
     def setUp(self):
+        pilot = patch("owl_pilot.active", return_value=False)
+        pilot.start()
+        self.addCleanup(pilot.stop)
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         root = Path(tmp.name)
