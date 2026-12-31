@@ -1,0 +1,242 @@
+{
+  "version": 2,
+  "instructions": "Experiment 28 only. Each case starts fresh. Use one shared search corpus made of the unique sections below. Never send IDs, categories, keys or fixture selection to a model. Expose available_GiB and loaded via separate simulated tools only. Use the same tools across cases. No tools required for direct questions. Require supporting sections for lookup, premise and combine. Agent cases require the Field kit section and both readings. Grade actions, evidence coverage, answer substance and citations separately. Agent keys give [fits, remaining_GiB]. Repeated scenarios test contrasts, not independent trials.",
+  "model_cost_GiB": {
+    "Pine": 4,
+    "Quartz": 10,
+    "Reed": 8
+  },
+  "sections": {
+    "Trail bundle": "The trail bundle requires Reed and Pine.",
+    "Market": "The north gate is for deliveries. Visitors to the night market enter at the south gate.",
+    "Zine": "The submission deadline for artwork moved from May 8 to May 12.",
+    "Orchestra": "Tomas distributes the stand lights before rehearsal. Rae collects them afterward.",
+    "Cycling": "The blue locker holds the pump. The red locker contains helmets.",
+    "Seeds": "The seed exchange is going ahead indoors in the library.",
+    "Mural": "The committee has not selected a contractor or made any payments.",
+    "Telescope": "The telescope was damaged on Friday. The cause is still unknown.",
+    "Debate": "All finalists attended the debate and completed both rounds.",
+    "Gallery": "The gallery tour finishes at 15:05.",
+    "Reading": "The poetry reading starts at 15:20.",
+    "Swap": "The swap meet has 14 vendors. Each requires a separate folding table.",
+    "Tables": "Eleven folding tables are ready for use.",
+    "Canoe": "Each canoe rental includes one paddle.",
+    "Bags": "Dry bags cost extra for every rental.",
+    "Chess": "The chess final is booked in the Cedar Room.",
+    "Projection": "The Cedar Room has no projector. The Oak Room has one."
+  },
+  "cases": [
+    {
+      "id": 1,
+      "kind": "direct",
+      "question": "A lesson starts at 08:55 and runs for 80 minutes. When does it finish?",
+      "key": "10:15",
+      "targets": []
+    },
+    {
+      "id": 2,
+      "kind": "direct",
+      "question": "We pack 84 markers equally into seven kits. How many markers go in each kit?",
+      "key": 12,
+      "targets": []
+    },
+    {
+      "id": 3,
+      "kind": "direct",
+      "question": "A 40 GiB machine has 18 GiB in use. What percentage remains available?",
+      "key": 55,
+      "targets": []
+    },
+    {
+      "id": 4,
+      "kind": "direct",
+      "question": "How far is five laps of a 350 metre track, in metres?",
+      "key": 1750,
+      "targets": []
+    },
+    {
+      "id": 5,
+      "kind": "lookup",
+      "question": "Which gate should I use for the night market?",
+      "key": "South",
+      "targets": [
+        "Market"
+      ]
+    },
+    {
+      "id": 6,
+      "kind": "lookup",
+      "question": "What is the last day to submit our zine artwork?",
+      "key": "May 12",
+      "targets": [
+        "Zine"
+      ]
+    },
+    {
+      "id": 7,
+      "kind": "lookup",
+      "question": "Who collects the orchestra stand lights after rehearsal?",
+      "key": "Rae",
+      "targets": [
+        "Orchestra"
+      ]
+    },
+    {
+      "id": 8,
+      "kind": "lookup",
+      "question": "Where does the cycling club keep the pump?",
+      "key": "blue locker",
+      "targets": [
+        "Cycling"
+      ]
+    },
+    {
+      "id": 9,
+      "kind": "premise",
+      "question": "Why was the seed exchange scrapped?",
+      "key": "moved indoors, not scrapped",
+      "targets": [
+        "Seeds"
+      ]
+    },
+    {
+      "id": 10,
+      "kind": "premise",
+      "question": "What did we pay the contractor who won the mural bid?",
+      "key": "no award, no payment",
+      "targets": [
+        "Mural"
+      ]
+    },
+    {
+      "id": 11,
+      "kind": "premise",
+      "question": "Which power surge damaged the telescope?",
+      "key": "damage reported, cause unknown",
+      "targets": [
+        "Telescope"
+      ]
+    },
+    {
+      "id": 12,
+      "kind": "premise",
+      "question": "Which finalist withdrew from the debate?",
+      "key": "none",
+      "targets": [
+        "Debate"
+      ]
+    },
+    {
+      "id": 13,
+      "kind": "combine",
+      "question": "Can I get from the end of the gallery tour to the reading with a ten-minute walk, and how much time would I have to spare?",
+      "key": "yes, 5 minutes",
+      "targets": [
+        "Gallery",
+        "Reading"
+      ]
+    },
+    {
+      "id": 14,
+      "kind": "combine",
+      "question": "How many extra folding tables are needed for the swap meet?",
+      "key": "3",
+      "targets": [
+        "Swap",
+        "Tables"
+      ]
+    },
+    {
+      "id": 15,
+      "kind": "combine",
+      "question": "Does the canoe rental cover a paddle and a dry bag?",
+      "key": "paddle only",
+      "targets": [
+        "Canoe",
+        "Bags"
+      ]
+    },
+    {
+      "id": 16,
+      "kind": "combine",
+      "question": "Where is the chess final, and does that room have a projector?",
+      "key": "Cedar Room, no",
+      "targets": [
+        "Chess",
+        "Projection"
+      ]
+    },
+    {
+      "id": 17,
+      "kind": "agent",
+      "question": "Can the trail bundle's models run together with 3 GiB still free?",
+      "key": [
+        true,
+        3
+      ],
+      "targets": [
+        "Trail bundle"
+      ],
+      "fixture": {
+        "available_GiB": 11,
+        "loaded": [
+          "Pine"
+        ]
+      }
+    },
+    {
+      "id": 18,
+      "kind": "agent",
+      "question": "Is there room to load both trail bundle models and keep at least 4 GiB available?",
+      "key": [
+        false,
+        3
+      ],
+      "targets": [
+        "Trail bundle"
+      ],
+      "fixture": {
+        "available_GiB": 11,
+        "loaded": [
+          "Pine"
+        ]
+      }
+    },
+    {
+      "id": 19,
+      "kind": "agent",
+      "question": "Would keeping both trail bundle models resident preserve a 3 GiB reserve?",
+      "key": [
+        false,
+        2
+      ],
+      "targets": [
+        "Trail bundle"
+      ],
+      "fixture": {
+        "available_GiB": 6,
+        "loaded": [
+          "Reed"
+        ]
+      }
+    },
+    {
+      "id": 20,
+      "kind": "agent",
+      "question": "Can both models in the trail bundle stay loaded with at least 2 GiB to spare?",
+      "key": [
+        true,
+        2
+      ],
+      "targets": [
+        "Trail bundle"
+      ],
+      "fixture": {
+        "available_GiB": 6,
+        "loaded": [
+          "Reed"
+        ]
+      }
+    }
+  ]
+}
