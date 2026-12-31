@@ -22,8 +22,8 @@ filter is a production adaptation to avoid forcing notes into general chat.
 Each unique body gets up to two reciprocal rank contributions with constant
 60. Take up to three excerpts, 1200 characters each. No new commands,
 history, passive ingestion, per-user metrics or request/response storage.
-The only new state is a UTC start timestamp under ~/.config/otlc-beta.
-A missing, invalid or expired marker leaves baseline retrieval active.
+The only new state is an on/off marker at ~/.config/otlc-beta/owl-pilot-enabled.
+A missing or invalid marker leaves baseline retrieval active.
 Telegram still transports the conversation. Personal notes stay private.
 
 ## Launch and rollback
@@ -32,13 +32,11 @@ After review and deployment of this branch through main, restart otlc-beta
 and verify the service is healthy. Keep Telegram group privacy enabled.
 From the deployed checkout as the service user, check the marker with
 `python3 owl_pilot.py status`. Coordinate the launch date with the group.
-Use `python3 owl_pilot.py start` only at launch. It prints the UTC window.
-One month ends at the same UTC time on the same day next month, clamped
-to the last day when necessary. Restarting the service cannot extend it.
-The next group request after expiry uses baseline retrieval. Expiry leaves
-the timestamp in place. Use `python3 owl_pilot.py stop` to remove the marker
-or end early without restarting. Stop immediately for privacy concerns.
-The pre-existing stateless /ask remains available.
+Use `python3 owl_pilot.py start` to enable hybrid retrieval. It stays
+enabled across restarts until you run `python3 owl_pilot.py stop`.
+The next group request uses the new setting without a service restart.
+Stopping the pilot restores the pre-existing stateless /ask.
 
-Check in verbally midway and at expiry. Ask about usefulness, accuracy
-and wait time without copying messages. Decide on continuing separately.
+The group manages the one-month review and decides whether to continue.
+There is no timer. Ask about usefulness, accuracy and wait time without
+copying messages.

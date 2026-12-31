@@ -1,37 +1,20 @@
-"""One calendar month of local Owl Town retrieval. No Telegram calls."""
+"""Manually enabled local Owl Town retrieval. No Telegram calls."""
 import argparse
-from calendar import monthrange
 from collections import Counter
-from datetime import datetime, timezone
 from hashlib import sha256
 from math import log1p
 import os
 from pathlib import Path
 import re
 
-STATE = Path.home() / ".config" / "otlc-beta" / "owl-pilot-start"
+STATE = Path.home() / ".config" / "otlc-beta" / "owl-pilot-enabled"
 
 
-def expiry(start):
-    month = start.month % 12 + 1
-    year = start.year + int(month == 1)
-    return start.replace(year=year, month=month, day=min(start.day, monthrange(year, month)[1]))
-
-
-def window():
-    if STATE.is_symlink() or not STATE.is_file() or STATE.stat().st_size > 64:
-        return None
-    start = datetime.fromisoformat(STATE.read_text(encoding="ascii").strip())
-    if start.tzinfo != timezone.utc:
-        return None
-    return start, expiry(start)
-
-
-def active(now=None):
+def active():
     try:
-        dates = window()
-        return dates is not None and dates[0] <= (now or datetime.now(timezone.utc)) < dates[1]
-    except (ValueError, OSError, OverflowError):
+        return (not STATE.is_symlink() and STATE.is_file()
+                and STATE.stat().st_size == 2 and STATE.read_bytes() == b"on")
+    except OSError:
         return False
 
 
@@ -45,18 +28,12 @@ def main():
         try:
             fd = os.open(STATE, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
         except FileExistsError:
-            parser.error("Pilot marker exists. Check status or stop before starting another month.")
+            parser.error("Pilot marker exists. Check status or stop before restarting.")
         with os.fdopen(fd, "w", encoding="ascii") as f:
-            f.write(datetime.now(timezone.utc).isoformat())
+            f.write("on")
     elif args.action == "stop":
         STATE.unlink(missing_ok=True)
     print("Pilot active" if active() else "Pilot inactive")
-    try:
-        dates = window()
-    except (ValueError, OSError, OverflowError):
-        dates = None
-    if dates:
-        print("Start", dates[0].isoformat(), "end", dates[1].isoformat())
 
 
 STOP = set("""a an the is are was were be been do does did has have had can could

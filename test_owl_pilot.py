@@ -1,5 +1,4 @@
 """Offline pilot checks. No credentials, Telegram calls or real notes."""
-from datetime import datetime, timezone
 import json
 from pathlib import Path
 import tempfile
@@ -24,18 +23,15 @@ class PilotTests(unittest.TestCase):
             p.start()
             self.addCleanup(p.stop)
 
-    def test_expiry(self):
-        now = datetime(2028, 1, 31, 18, tzinfo=timezone.utc)
-        self.assertFalse(pilot.active(now))
-        for bad in ("broken", "2028-01-31", "9999-12-01T00:00:00+00:00"):
+    def test_manual_only(self):
+        self.assertFalse(pilot.active())
+        for bad in ("", "off", "2028-01-31T00:00:00+00:00"):
             pilot.STATE.write_text(bad)
-            self.assertFalse(pilot.active(now))
-        pilot.STATE.write_text(now.isoformat())
-        self.assertFalse(pilot.active(now.replace(day=30)))
-        self.assertTrue(pilot.active(now))
-        self.assertTrue(pilot.active(now.replace(day=29, month=2, hour=17)))
-        self.assertFalse(pilot.active(now.replace(day=29, month=2)))
-        self.assertEqual(pilot.expiry(now.replace(month=12)), now.replace(year=2029))
+            self.assertFalse(pilot.active())
+        pilot.STATE.write_bytes(b"on")
+        import os
+        os.utime(pilot.STATE, (1000000000, 1000000000))
+        self.assertTrue(pilot.active())
 
     def test_start_stop(self):
         with patch("builtins.print"):
