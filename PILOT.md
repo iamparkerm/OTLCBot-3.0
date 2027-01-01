@@ -14,7 +14,7 @@ Check for misleading references and delays. The preview uses no group logs.
 
 ## Scope
 
-Only the authorized group's explicit /ask path requests owl scope. Owner
+Only explicit requests in authorized private groups use owl scope. Owner
 DMs, /notes, display, sandbox and weekly tasks retain their existing paths.
 The pilot scores only permitted notes. It keeps existing cosine thresholds
 and word overlap before combining semantic and BM25 ranks. This relevance
@@ -35,7 +35,7 @@ From the deployed checkout as the service user, check the marker with
 Use `python3 owl_pilot.py start` to enable hybrid retrieval. It stays
 enabled across restarts until you run `python3 owl_pilot.py stop`.
 The next group request uses the new setting without a service restart.
-Stopping the pilot restores the pre-existing stateless /ask.
+Stopping the pilot restores baseline retrieval for all three triggers.
 
 The group manages the one-month review and decides whether to continue.
 There is no timer. Ask about usefulness, accuracy and wait time without
@@ -44,7 +44,7 @@ copying messages.
 ## Optional local group guide
 
 With the pilot on, an optional ~/.config/otlc-beta/owl-town.md is
-included in full for every authorized group /ask, alongside at most
+included in full for every authorized group question, alongside at most
 one eligible supplemental excerpt. Use a plain UTF-8 file up to 2400
 bytes, mode 600. Keep it outside Git and the retrieval directories.
 Only include material approved for everyone in the group. The guide is
@@ -58,6 +58,17 @@ Stop otlc-beta before running python3 telegram_beta.py --authorize-second-group
 as the paired Ubuntu user. The paired owner sends the displayed one-time
 command in the intended private group and confirms the group ID in the
 terminal. Restart otlc-beta even if pairing is cancelled. Both groups
-share the same Owl Town scope and guide. Only /ask is enabled.
+share the same Owl Town scope and guide. Administrative commands stay private.
 The existing group.json stays unchanged. To disable just the second group,
 move ~/.config/otlc-beta/second-group.json aside and restart the service.
+
+## Mentions and direct replies
+
+Keep Telegram Privacy Mode on. Enable Guest Mode for this bot in
+BotFather for mention delivery. Restart otlc-beta after updating code.
+The same registered private groups can use /ask, an explicit @username
+mention with text, or Telegram Reply to a message from the bot.
+Each question must stand alone. Only the current text reaches the model.
+Guest updates in other chats are ignored. No separate sendMessage fallback
+for expired guest replies. Only the last successful delivery ID per group
+is kept in memory to suppress immediate duplicate updates.

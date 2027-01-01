@@ -89,6 +89,9 @@ def answer_question(question, *, scope=None):
         return "Please keep the question under 1,500 characters."
     context = private_notes.context(question, scope) if scope else []
     system = ASK_PROMPT
+    if scope == "owl":
+        system += ("\nGroup members can use /ask, mention you, or reply directly. "
+                   "You receive only their new text. Ask for missing context instead of guessing.")
     if scope == "owl" and owl_pilot.active():
         guide = owl_pilot.group_guide()
         if guide:
@@ -226,25 +229,71 @@ def group_sender(update):
 
 
 class GroupQuestions:
-    """Explicitly authorized private groups. No history, logging or other commands."""
+    """Stateless prompts in explicitly authorized private groups only."""
     def __init__(self, group_id, username):
         self.group_ids = (group_id,) if isinstance(group_id, int) else tuple(group_id)
-        self.commands = ("/ask", "/ask@" + username.lower())
+        self.username = username.lower()
+        self.commands = ("/ask", "/ask@" + self.username)
+        self.last_id = {}  # One delivery ID per group, no message text.
+
+    def question(self, msg, raw):
+        if raw.startswith("/"):
+            parts = raw.split(maxsplit=1)
+            return parts[1] if len(parts) == 2 and parts[0].lower() in self.commands else ""
+
+        # Telegram indexes entities in UTF-16 units, including after emoji.
+        text = msg.get("text", "")
+        data = text.encode("utf-16-le")
+        spans = []
+        for entity in msg.get("entities", []):
+            if entity.get("type") != "mention":
+                continue
+            start = 2 * entity["offset"]
+            end = start + 2 * entity["length"]
+            if data[start:end].lower() == ("@" + self.username).encode("utf-16-le"):
+                spans.append((start, end))
+        if spans:
+            for start, end in sorted(spans, reverse=True):
+                data = data[:start] + data[end:]
+            return data.decode("utf-16-le").strip(" \t\r\n,:;–—-")
+        parent = msg.get("reply_to_message") or {}
+        author = parent.get("from") or {}
+        if (author.get("is_bot") is True and author.get("username", "").lower() == self.username
+                and not parent.get("forward_origin") and not parent.get("via_bot")):
+            return raw
+        return ""
 
     def route(self, api, update):
-        chat = (update.get("message") or {}).get("chat") or {}
-        if chat.get("id") not in self.group_ids:
-            return False
-        # Consume every other update from this group without passing it to sandbox.
-        gid, uid, raw = group_sender(update)
-        parts = raw.split(maxsplit=1)
-        if gid is not None and len(parts) == 2 and parts[0].lower() in self.commands:
+        guest = "guest_message" in update
+        msg = update.get("guest_message" if guest else "message") or {}
+        if (msg.get("chat") or {}).get("id") not in self.group_ids:
+            return guest
+        gid, _, raw = group_sender({"message": msg})
+        query = msg.get("guest_query_id")
+        if gid is None or not raw or guest != bool(query) or msg.get("business_connection_id"):
+            return True
+        question = self.question(msg, raw)
+        mid = msg.get("message_id")
+        if not question or (mid and self.last_id.get(gid) == mid):
+            return True
+        try:
+            answer = answer_question(question, scope="owl")
+        except (OSError, HTTPException, ValueError, KeyError, TypeError):
+            answer = "No complete answer from the local model. Try a shorter question."
+        if guest:
+            result = {"type": "article", "id": secrets.token_hex(8), "title": "Norm",
+                      "input_message_content": {"message_text": answer,
+                                                "link_preview_options": {"is_disabled": True}}}
             try:
-                answer = answer_question(parts[1], scope="owl")
-            except (OSError, HTTPException, ValueError, KeyError, TypeError):
-                answer = "No complete answer from the local model. Try a shorter question."
+                api.call("answerGuestQuery", guest_query_id=query, result=result)
+            except (OSError, HTTPException, RuntimeError, ValueError):
+                # Expired guest queries must never fall back to a separate post.
+                return True
+        else:
             api.call("sendMessage", chat_id=gid, text=answer,
                      link_preview_options={"is_disabled": True})
+        if mid:
+            self.last_id[gid] = mid
         return True
 
 
@@ -391,7 +440,7 @@ def authorize_group(second=False):
             if gid == primary:
                 raise SystemExit("This is the primary group. No changes.")
             print(f"Private group ID {gid}")
-            if input("Authorize this group for /ask only? Type YES: ") != "YES":
+            if input("Authorize /ask, mentions and direct replies in this group? Type YES: ") != "YES":
                 raise SystemExit("Authorization cancelled.")
             private_path(GROUP_CONFIG.parent, directory=True)
             fd = os.open(target, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
@@ -432,7 +481,7 @@ def service():
             display_server = None
             print("Display unavailable. Check bind address and port 8765.", file=sys.stderr)
     # Skip stale commands after downtime, including an interrupted /update.
-    types = ["message"]
+    types = ["message", "guest_message"] if group else ["message"]
     pending = api.call("getUpdates", offset=-1, timeout=0, allowed_updates=types)
     offset = pending[-1]["update_id"] + 1 if pending else 0
     print("Private beta ready. Scoped notes enabled. Weekend Update uses synthetic inputs.", file=sys.stderr)
