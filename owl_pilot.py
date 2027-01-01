@@ -18,6 +18,19 @@ def active():
         return False
 
 
+def group_guide():
+    """Read only the dedicated opt-in file, never crawl or index the archive."""
+    path = STATE.with_name("owl-town.md")
+    try:
+        if path.parent.is_symlink() or path.is_symlink() or not path.is_file():
+            return ""
+        with path.open("rb") as stream:
+            data = stream.read(2401)
+        return data.decode("utf-8").strip() if len(data) <= 2400 else ""
+    except (OSError, UnicodeError):
+        return ""
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=["status", "start", "stop"])

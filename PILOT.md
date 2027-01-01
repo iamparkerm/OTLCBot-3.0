@@ -40,3 +40,14 @@ Stopping the pilot restores the pre-existing stateless /ask.
 The group manages the one-month review and decides whether to continue.
 There is no timer. Ask about usefulness, accuracy and wait time without
 copying messages.
+
+## Optional local group guide
+
+With the pilot on, an optional ~/.config/otlc-beta/owl-town.md is
+included in full for every authorized group /ask, alongside at most
+one eligible supplemental excerpt. Use a plain UTF-8 file up to 2400
+bytes, mode 600. Keep it outside Git and the retrieval directories.
+Only include material approved for everyone in the group. The guide is
+read for each request. Missing, oversized or invalid files are ignored.
+Rename it to owl-town.md.off to disable just this feature. Stopping the
+pilot also disables the guide. No change to DMs, sandbox or /notes.

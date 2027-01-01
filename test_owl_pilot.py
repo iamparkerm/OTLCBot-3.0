@@ -95,3 +95,28 @@ class PilotTests(unittest.TestCase):
             self.assertNotIn("sensitive", str(api.call.call_args))
             self.assertIn("No complete answer", api.call.call_args.kwargs["text"])
         self.assertEqual(len(notes.context("mountain", "owl")), 2)
+
+    @patch("private_notes.context", return_value=[])
+    @patch("telegram_beta.local_chat", return_value=("ok", {}))
+    def test_guide_scope_and_switch(self, chat, lookup):
+        guide = pilot.STATE.with_name("owl-town.md")
+        guide.write_text("GROUP_ONLY" + "x" * 1500 + "END_GUIDE")
+        bot.answer_question("hello", scope="owl")
+        pilot.STATE.write_bytes(b"on")
+        bot.owner_answer("hello")
+        bot.answer_question("hello")
+        for call in chat.call_args_list:
+            self.assertNotIn("GROUP_ONLY", str(call))
+        api = Mock()
+        bot.handle(api, update("/ask who?", gid=-10), 42, None,
+                   group=bot.GroupQuestions(-10, "norm"))
+        messages = chat.call_args.args[0]["messages"]
+        self.assertIn("Never infer a surname", messages[0]["content"])
+        self.assertEqual(json.loads(messages[1]["content"])["reference_excerpts"][0]["text"],
+                         guide.read_text())
+
+    def test_invalid_guide(self):
+        path = pilot.STATE.with_name("owl-town.md")
+        for data in (b" ", b"x" * 2401, b"\xff"):
+            path.write_bytes(data)
+            self.assertEqual(pilot.group_guide(), "")
