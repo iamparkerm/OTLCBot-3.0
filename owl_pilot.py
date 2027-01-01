@@ -114,3 +114,26 @@ def select(question, ranked):
 
 if __name__ == "__main__":
     main()
+
+
+def roster_answer(question, guide):
+    """Answer simple lookups from the roster. It contains no home or job fields."""
+    q = " ".join(question.casefold().split()).rstrip("?.!")
+    for line in guide.splitlines():
+        cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
+        if len(cells) != 3 or not cells[2].startswith("@"):
+            continue
+        name, aliases, handle = cells
+        labels = [name, name.split()[0] if name else "", handle, handle[1:], *aliases.split(",")]
+        for label in labels:
+            key = label.strip().casefold()
+            if not key or not name or not re.search(r"(?<!\w)" + re.escape(key) + r"(?!\w)", q):
+                continue
+            if q in ("who is " + key, "who's " + key, "who goes by " + key,
+                     "what is " + key + "'s name", "what's " + key + "'s name"):
+                return name + "."
+            if re.search(r"\b(reside|resides|residence|hometown|address|employer|occupation|"
+                         r"workplace|work for|do for work)\b", q) or re.search(
+                    r"\b(where|does|did)\b.*\b(live|lives|work|works)\b", q):
+                return "Not stated."
+    return None

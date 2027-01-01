@@ -120,3 +120,20 @@ class PilotTests(unittest.TestCase):
         for data in (b" ", b"x" * 2401, b"\xff"):
             path.write_bytes(data)
             self.assertEqual(pilot.group_guide(), "")
+
+    @patch("private_notes.context", return_value=[])
+    @patch("telegram_beta.local_chat", return_value=("ok", {}))
+    def test_roster_answers_without_model(self, chat, lookup):
+        pilot.STATE.write_bytes(b"on")
+        pilot.STATE.with_name("owl-town.md").write_text(
+            "| Ada | Green Fox | @Ada_Example |\nAnnual trip to Lake City.")
+        for question, expected in [
+                ("Who is Green Fox?", "Ada."),
+                ("What's @Ada_Example's name?", "Ada."),
+                ("Where does Ada live?", "Not stated."),
+                ("What does Green Fox do for work?", "Not stated.")]:
+            self.assertEqual(bot.answer_question(question, scope="owl"), expected)
+        chat.assert_not_called()
+        for q in ("Where does a fox live?", "Where is the annual trip?", "Who is Ada Lovelace?"):
+            self.assertEqual(bot.answer_question(q, scope="owl"), "ok")
+        self.assertEqual(bot.owner_answer("Who is Green Fox?"), "ok")
