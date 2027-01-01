@@ -903,6 +903,10 @@ class PermanentGroupAccess(unittest.TestCase):
         self.api = Mock()
         self.sandbox = t.TestGroupSession("examplebot")
         self.group = t.GroupQuestions(-100, "examplebot")
+        # Baseline routing must not depend on the service user's live pilot files.
+        pilot = patch("owl_pilot.active", return_value=False)
+        pilot.start()
+        self.addCleanup(pilot.stop)
 
     def send(self, text, *, gid=-100, uid=10, bot=False, enabled=True,
              kind="supergroup", public=False, **extra):

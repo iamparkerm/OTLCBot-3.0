@@ -89,9 +89,6 @@ def answer_question(question, *, scope=None):
         return "Please keep the question under 1,500 characters."
     context = private_notes.context(question, scope) if scope else []
     system = ASK_PROMPT
-    if scope == "owl":
-        system += ("\nGroup members can use /ask, mention you, or reply directly. "
-                   "You receive only their new text. Ask for missing context instead of guessing.")
     if scope == "owl" and owl_pilot.active():
         guide = owl_pilot.group_guide()
         if guide:

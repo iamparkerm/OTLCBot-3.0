@@ -108,9 +108,11 @@ class PilotTests(unittest.TestCase):
         for call in chat.call_args_list:
             self.assertNotIn("GROUP_ONLY", str(call))
         api = Mock()
-        bot.handle(api, update("/ask who?", gid=-10), 42, None,
+        bot.handle(api, update("/ask who?", gid=-10, reply_to_message={"text": "HISTORY_CANARY"}), 42, None,
                    group=bot.GroupQuestions(-10, "norm"))
         messages = chat.call_args.args[0]["messages"]
+        self.assertNotIn("HISTORY_CANARY", str(messages))
+        self.assertTrue(messages[0]["content"].startswith(bot.ASK_PROMPT))
         self.assertIn("Never infer a surname", messages[0]["content"])
         self.assertEqual(json.loads(messages[1]["content"])["reference_excerpts"][0]["text"],
                          guide.read_text())
