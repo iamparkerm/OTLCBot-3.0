@@ -51,3 +51,13 @@ Only include material approved for everyone in the group. The guide is
 read for each request. Missing, oversized or invalid files are ignored.
 Rename it to owl-town.md.off to disable just this feature. Stopping the
 pilot also disables the guide. No change to DMs, sandbox or /notes.
+
+## Optional second private Owl Town group
+
+Stop otlc-beta before running python3 telegram_beta.py --authorize-second-group
+as the paired Ubuntu user. The paired owner sends the displayed one-time
+command in the intended private group and confirms the group ID in the
+terminal. Restart otlc-beta even if pairing is cancelled. Both groups
+share the same Owl Town scope and guide. Only /ask is enabled.
+The existing group.json stays unchanged. To disable just the second group,
+move ~/.config/otlc-beta/second-group.json aside and restart the service.

@@ -226,14 +226,14 @@ def group_sender(update):
 
 
 class GroupQuestions:
-    """One explicitly authorized group. No history, logging or other commands."""
+    """Explicitly authorized private groups. No history, logging or other commands."""
     def __init__(self, group_id, username):
-        self.group_id = group_id
+        self.group_ids = (group_id,) if isinstance(group_id, int) else tuple(group_id)
         self.commands = ("/ask", "/ask@" + username.lower())
 
     def route(self, api, update):
         chat = (update.get("message") or {}).get("chat") or {}
-        if chat.get("id") != self.group_id:
+        if chat.get("id") not in self.group_ids:
             return False
         # Consume every other update from this group without passing it to sandbox.
         gid, uid, raw = group_sender(update)
@@ -332,25 +332,44 @@ def load_owner():
     return Telegram(settings["token"]), settings["username"], owner
 
 
-def load_group():
+def load_group(path=None):
     """Missing authorization is normal; invalid authorization fails closed."""
+    path = GROUP_CONFIG if path is None else path
     try:
-        private_path(GROUP_CONFIG)
+        private_path(path)
     except FileNotFoundError:
         return None
     private_path(GROUP_CONFIG.parent, directory=True)
-    gid = json.loads(GROUP_CONFIG.read_text())["group_id"]
+    gid = json.loads(path.read_text())["group_id"]
     if type(gid) is not int or gid >= 0:
         raise ValueError("Invalid group authorization")
     return gid
 
 
-def authorize_group():
+def load_groups():
+    primary = load_group()
+    if primary is None:
+        return ()
+    extra = load_group(GROUP_CONFIG.with_name("second-group.json"))
+    return (primary,) if extra is None else (primary, extra)
+
+
+def authorize_group(second=False):
     """Run locally with the polling service stopped. Never store message text."""
     if not sys.stdin.isatty() or sys.platform != "linux" or os.getuid() == 0:
         raise SystemExit("Run interactively as the Ubuntu user, without sudo.")
-    if load_group() is not None:
+    primary = load_group()
+    target = GROUP_CONFIG
+    if second:
+        if primary is None:
+            raise SystemExit("Authorize the primary group first.")
+        target = GROUP_CONFIG.with_name("second-group.json")
+        if load_group(target) is not None:
+            raise SystemExit("Second group already authorized. No changes.")
+    elif primary is not None:
         raise SystemExit("A group is already authorized. Existing settings preserved.")
+    elif load_group(GROUP_CONFIG.with_name("second-group.json")) is not None:
+        raise SystemExit("Review the existing second group before pairing a new primary.")
     api, expected, owner = load_owner()
     username = check_bot(api, expected)
     nonce = secrets.token_hex(8)
@@ -369,10 +388,13 @@ def authorize_group():
                 break
             if uid != owner or raw != command:
                 continue
+            if gid == primary:
+                raise SystemExit("This is the primary group. No changes.")
+            print(f"Private group ID {gid}")
             if input("Authorize this group for /ask only? Type YES: ") != "YES":
                 raise SystemExit("Authorization cancelled.")
             private_path(GROUP_CONFIG.parent, directory=True)
-            fd = os.open(GROUP_CONFIG, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+            fd = os.open(target, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
             with os.fdopen(fd, "w") as out:
                 json.dump({"group_id": gid}, out)
             print("Group authorization saved locally. Restart the polling service.")
@@ -392,13 +414,13 @@ def check_bot(api, expected):
 def service():
     try:
         api, expected, owner = load_owner()
-        group_id = load_group()
+        group_ids = load_groups()
     except (OSError, ValueError, TypeError, KeyError):
         print("Missing or unsafe beta configuration. Check --configure.", file=sys.stderr)
         raise SystemExit(78)
     username = check_bot(api, expected)
     sandbox = TestGroupSession(username)
-    group = GroupQuestions(group_id, username) if group_id is not None else None
+    group = GroupQuestions(group_ids, username) if group_ids else None
     global display_server
     host = os.getenv("NORM_DISPLAY_HOST")
     if host:
@@ -460,10 +482,14 @@ if __name__ == "__main__":
     modes.add_argument("--configure", action="store_true", help="Pair once and save credentials on Ubuntu")
     modes.add_argument("--service", action="store_true", help="Run with the saved owner, without pairing")
     modes.add_argument("--authorize-group", action="store_true", help="Authorize one private group with the service stopped")
+    modes.add_argument("--authorize-second-group", action="store_true",
+                       help="Pair a second Owl Town group with the service stopped")
     args = parser.parse_args()
     try:
         if args.service:
             service()
+        elif args.authorize_second_group:
+            authorize_group(second=True)
         elif args.authorize_group:
             authorize_group()
         else:
